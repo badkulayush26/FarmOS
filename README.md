@@ -34,7 +34,7 @@ Detailed Architecture Decision Records (ADRs) are available in the [`docs/`](./d
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/<YOUR_USERNAME>/FarmOS.git
+   git clone https://github.com/badkulayush26/FarmOS.git
    cd FarmOS
    ```
 
