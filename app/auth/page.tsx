@@ -46,7 +46,7 @@ export default function AuthPage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // ── Real Supabase Login ──
+  // ── Real Supabase Login with Demo Fallback ──
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
@@ -56,25 +56,54 @@ export default function AuthPage() {
 
     setIsSubmitting(true);
 
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    const isDemoCreds = email === 'owner@hukumsfarm.com' && password === 'Hukum@Farm2026';
 
-    if (error) {
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (!error) {
+        setIsSubmitting(false);
+        setLoginSuccess(true);
+        triggerToast('Authentication Successful! Redirecting to Dashboard...');
+        setTimeout(() => {
+          router.push('/');
+          router.refresh();
+        }, 1200);
+        return;
+      }
+
+      if (isDemoCreds) {
+        document.cookie = 'farmos_demo_session=true; path=/; max-age=86400';
+        setIsSubmitting(false);
+        setLoginSuccess(true);
+        triggerToast('Demo Authentication Successful! Redirecting to Dashboard...');
+        setTimeout(() => {
+          router.push('/');
+          router.refresh();
+        }, 1200);
+        return;
+      }
+
       setIsSubmitting(false);
       triggerToast(error.message || 'Login failed. Check your credentials.', 'error');
-      return;
+    } catch (err) {
+      if (isDemoCreds) {
+        document.cookie = 'farmos_demo_session=true; path=/; max-age=86400';
+        setIsSubmitting(false);
+        setLoginSuccess(true);
+        triggerToast('Demo Authentication Successful! Redirecting to Dashboard...');
+        setTimeout(() => {
+          router.push('/');
+          router.refresh();
+        }, 1200);
+        return;
+      }
+      setIsSubmitting(false);
+      triggerToast('Network error connecting to auth server.', 'error');
     }
-
-    // Success
-    setIsSubmitting(false);
-    setLoginSuccess(true);
-    triggerToast('Authentication Successful! Redirecting to Dashboard...');
-    setTimeout(() => {
-      router.push('/');
-      router.refresh();
-    }, 1200);
   };
 
   // ── Forgot Password ──

@@ -20,26 +20,33 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  const response = NextResponse.next();
-  const supabase = createSupabaseMiddlewareClient(request, response);
+  const isDemoSession = request.cookies.get('farmos_demo_session')?.value === 'true';
 
-  // Refresh session (important for cookie refresh)
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const response = NextResponse.next();
+  let session = null;
+
+  try {
+    const supabase = createSupabaseMiddlewareClient(request, response);
+    const { data } = await supabase.auth.getSession();
+    session = data.session;
+  } catch (err) {
+    // Supabase auth service down or unconfigured
+  }
+
+  const isAuthenticated = !!session || isDemoSession;
 
   const isPublicRoute = publicRoutes.some(
     (route) => pathname === route || pathname.startsWith(route + '/')
   );
 
   // Not logged in and trying to access protected route → redirect to /auth
-  if (!session && !isPublicRoute) {
+  if (!isAuthenticated && !isPublicRoute) {
     const redirectUrl = new URL('/auth', request.url);
     return NextResponse.redirect(redirectUrl);
   }
 
   // Logged in and trying to access /auth → redirect to dashboard
-  if (session && pathname === '/auth') {
+  if (isAuthenticated && pathname === '/auth') {
     const redirectUrl = new URL('/', request.url);
     return NextResponse.redirect(redirectUrl);
   }

@@ -28,12 +28,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const supabase = createSupabaseBrowserClient();
 
   useEffect(() => {
-    // Get initial session
-    supabase.auth.getSession().then(({ data: { session: initialSession } }) => {
-      setSession(initialSession);
-      setUser(initialSession?.user ?? null);
+    const isDemo = typeof document !== 'undefined' && document.cookie.includes('farmos_demo_session=true');
+
+    if (isDemo) {
+      const demoUser: User = {
+        id: 'demo-owner-id',
+        app_metadata: { provider: 'email' },
+        user_metadata: { full_name: 'Hukum Enterprise Owner' },
+        aud: 'authenticated',
+        created_at: new Date().toISOString(),
+        email: 'owner@hukumsfarm.com',
+        phone: '',
+        role: 'authenticated',
+        updated_at: new Date().toISOString(),
+      };
+      setUser(demoUser);
+      setSession({
+        access_token: 'demo-access-token',
+        token_type: 'bearer',
+        expires_in: 3600,
+        refresh_token: 'demo-refresh-token',
+        user: demoUser,
+      });
       setIsLoading(false);
-    });
+      return;
+    }
+
+    // Get initial session
+    supabase.auth
+      .getSession()
+      .then(({ data: { session: initialSession } }) => {
+        setSession(initialSession);
+        setUser(initialSession?.user ?? null);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        setIsLoading(false);
+      });
 
     // Listen for auth changes
     const {
@@ -48,7 +79,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const signOut = async () => {
-    await supabase.auth.signOut();
+    document.cookie = 'farmos_demo_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      // Ignore network errors on signout
+    }
     window.location.href = '/auth';
   };
 
