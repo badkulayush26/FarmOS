@@ -314,6 +314,7 @@ export async function saveActivityAction(input: {
   endTime?: string | null;
   priority?: PriorityLevel;
   notes?: string;
+  resourceIds?: string[];
 }): Promise<ActionResult> {
   try {
     const { organization, farm, activeSeason } = await requireWriteAccess();
@@ -339,10 +340,32 @@ export async function saveActivityAction(input: {
       created_by: user?.id ?? null,
     };
 
-    const { error } = input.id
-      ? await supabase.from('activities').update(payload).eq('id', input.id)
-      : await supabase.from('activities').insert(payload);
-    if (error) return fail(error);
+    let activityId = input.id;
+    if (activityId) {
+      const { error } = await supabase
+        .from('activities').update(payload).eq('id', activityId);
+      if (error) return fail(error);
+    } else {
+      const { data, error } = await supabase
+        .from('activities').insert(payload).select('id').single();
+      if (error) return fail(error);
+      activityId = data.id;
+    }
+
+    // Machinery assignment. Replaced wholesale rather than diffed — the set is
+    // tiny and this keeps an edit from leaving stale links behind.
+    if (input.resourceIds && activityId) {
+      await supabase.from('activity_resources').delete().eq('activity_id', activityId);
+      const links = input.resourceIds.filter(Boolean).map((rid) => ({
+        activity_id: activityId as string,
+        resource_id: rid,
+        organization_id: organization.id,
+      }));
+      if (links.length) {
+        const { error } = await supabase.from('activity_resources').insert(links);
+        if (error) return fail(error);
+      }
+    }
 
     refresh('/planner', '/', '/reports');
     return { ok: true };

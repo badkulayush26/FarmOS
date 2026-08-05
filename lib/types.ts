@@ -184,6 +184,8 @@ export type Budget = {
 export type ActivityWithRefs = Activity & {
   field: Pick<Field, 'id' | 'name'> | null;
   supervisor: Pick<Worker, 'id' | 'name'> | null;
+  /** Machinery assigned to this job — drives the timeline's per-machine rows. */
+  resources: Pick<Resource, 'id' | 'name' | 'category'>[];
 };
 
 export type InventoryItemWithBalance = InventoryItem & {

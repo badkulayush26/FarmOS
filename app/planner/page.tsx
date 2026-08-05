@@ -1,6 +1,7 @@
 import { AppShell } from '@/components/layout/app-shell';
 import {
-  getActivities, getFields, getInventory, getWorkers, requireMembership,
+  getActivities, getFields, getInventory, getResources, getWorkers,
+  requireMembership,
 } from '@/lib/queries';
 import { PlannerClient } from './planner-client';
 
@@ -10,11 +11,12 @@ export default async function PlannerPage() {
   const membership = await requireMembership();
   const orgId = membership.organization.id;
 
-  const [activities, fields, workers, items] = await Promise.all([
+  const [activities, fields, workers, items, resources] = await Promise.all([
     getActivities(orgId),
     getFields(orgId, membership.activeSeason?.id),
     getWorkers(orgId),
     getInventory(orgId),
+    getResources(orgId),
   ]);
 
   return (
@@ -24,6 +26,7 @@ export default async function PlannerPage() {
         fields={fields}
         workers={workers.filter((w) => w.is_active)}
         items={items}
+        resources={resources}
         canEdit={['owner', 'manager', 'supervisor'].includes(membership.role)}
         canDelete={['owner', 'manager'].includes(membership.role)}
       />

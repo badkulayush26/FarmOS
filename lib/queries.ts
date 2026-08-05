@@ -155,7 +155,8 @@ export async function getActivities(orgId: string, limit = 200) {
     .select(`
       *,
       field:fields(id, name),
-      supervisor:workers!activities_supervisor_worker_id_fkey(id, name)
+      supervisor:workers!activities_supervisor_worker_id_fkey(id, name),
+      activity_resources(resource:resources(id, name, category))
     `)
     .eq('organization_id', orgId)
     .order('planned_for', { ascending: false, nullsFirst: false })
@@ -163,11 +164,16 @@ export async function getActivities(orgId: string, limit = 200) {
 
   // Normalise the embedded to-one joins, which arrive as arrays.
   return (data ?? []).map((row) => {
-    const { field, supervisor, ...rest } = row as Record<string, unknown>;
+    const { field, supervisor, activity_resources, ...rest } =
+      row as Record<string, unknown>;
+    const links = (activity_resources ?? []) as { resource: unknown }[];
     return {
       ...(rest as Activity),
       field: Array.isArray(field) ? field[0] ?? null : field ?? null,
       supervisor: Array.isArray(supervisor) ? supervisor[0] ?? null : supervisor ?? null,
+      resources: links
+        .map((l) => (Array.isArray(l.resource) ? l.resource[0] : l.resource))
+        .filter(Boolean),
     };
   }) as ActivityWithRefs[];
 }
