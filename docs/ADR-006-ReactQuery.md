@@ -1,5 +1,9 @@
 # ADR-006: State Management Division of Responsibilities
 
+> **Implementation status (Aug 2026): SUPERSEDED**
+>
+> React Query, Zustand and React Hook Form are not used and are not installed. Server state is fetched in Server Components (`lib/queries.ts`) and mutated via Server Actions; only local UI state uses `useState`.
+
 ## Status
 Accepted
 

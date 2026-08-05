@@ -1,67 +1,52 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createSupabaseMiddlewareClient } from '@/lib/supabase-server';
 
-// Routes that DON'T require authentication
-const publicRoutes = ['/auth', '/onboarding'];
+// Reachable without a session.
+const publicRoutes = ['/auth'];
 
-// Static asset prefixes to skip
 const skipPrefixes = ['/_next', '/favicon', '/api'];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Skip static assets and API routes
   if (skipPrefixes.some((prefix) => pathname.startsWith(prefix))) {
     return NextResponse.next();
   }
-
-  // Skip file extensions (images, fonts, etc.)
   if (pathname.includes('.')) {
     return NextResponse.next();
   }
 
-  const isDemoSession = request.cookies.get('farmos_demo_session')?.value === 'true';
-
   const response = NextResponse.next();
-  let session = null;
 
+  let isAuthenticated = false;
   try {
     const supabase = createSupabaseMiddlewareClient(request, response);
-    const { data } = await supabase.auth.getSession();
-    session = data.session;
-  } catch (err) {
-    // Supabase auth service down or unconfigured
+    // getUser() revalidates against the auth server; getSession() only reads
+    // the cookie and would accept a forged one.
+    const { data } = await supabase.auth.getUser();
+    isAuthenticated = !!data.user;
+  } catch {
+    // Supabase unreachable or unconfigured: fall through as signed out so the
+    // user lands on /auth with a readable error rather than a broken page.
   }
-
-  const isAuthenticated = !!session || isDemoSession;
 
   const isPublicRoute = publicRoutes.some(
     (route) => pathname === route || pathname.startsWith(route + '/')
   );
 
-  // Not logged in and trying to access protected route → redirect to /auth
   if (!isAuthenticated && !isPublicRoute) {
-    const redirectUrl = new URL('/auth', request.url);
-    return NextResponse.redirect(redirectUrl);
+    const url = new URL('/auth', request.url);
+    if (pathname !== '/') url.searchParams.set('next', pathname);
+    return NextResponse.redirect(url);
   }
 
-  // Logged in and trying to access /auth → redirect to dashboard
   if (isAuthenticated && pathname === '/auth') {
-    const redirectUrl = new URL('/', request.url);
-    return NextResponse.redirect(redirectUrl);
+    return NextResponse.redirect(new URL('/', request.url));
   }
 
   return response;
 }
 
 export const config = {
-  matcher: [
-    /*
-     * Match all request paths except:
-     * - _next/static (static files)
-     * - _next/image (image optimization)
-     * - favicon.ico (favicon)
-     */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
-  ],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico).*)'],
 };

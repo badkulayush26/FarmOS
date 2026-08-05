@@ -1,5 +1,9 @@
 # ADR-001: Multi-Tenant Architecture Phased Rollout
 
+> **Implementation status (Aug 2026): IMPLEMENTED**
+>
+> organizations → organization_members → farms, with organization_id on every tenant table and RLS enforcing it.
+
 ## Status
 Accepted
 

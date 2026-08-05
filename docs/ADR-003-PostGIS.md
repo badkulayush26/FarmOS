@@ -1,5 +1,9 @@
 # ADR-003: PostGIS & KML Geospatial Field Boundary Storage
 
+> **Implementation status (Aug 2026): NOT IMPLEMENTED**
+>
+> Field boundaries are stored as `jsonb` GeoJSON in `fields.boundary_geojson`. PostGIS is not enabled and there is no KML import yet. Switch the column to `geography(Polygon,4326)` when spatial queries are actually needed.
+
 ## Status
 Accepted
 

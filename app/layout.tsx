@@ -1,29 +1,14 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
-import { AuthProvider } from '@/components/auth-provider';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 
 export const metadata: Metadata = {
-  metadataBase: new URL('http://localhost:3000'),
-  title: 'FarmOS Enterprise',
-  description: 'Agricultural operations platform for enterprise farms',
-  openGraph: {
-    images: [
-      {
-        url: 'https://bolt.new/static/og_default.png',
-      },
-    ],
-  },
-  twitter: {
-    card: 'summary_large_image',
-    images: [
-      {
-        url: 'https://bolt.new/static/og_default.png',
-      },
-    ],
-  },
+  title: 'FarmOS',
+  description: 'Farm operations and record keeping for Indian farms',
+  // Next 13.5 still takes viewport through metadata, not a separate export.
+  viewport: { width: 'device-width', initialScale: 1 },
 };
 
 export default function RootLayout({
@@ -36,12 +21,10 @@ export default function RootLayout({
       <head>
         <link
           rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=block"
+          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap"
         />
       </head>
-      <body className="font-sans">
-        <AuthProvider>{children}</AuthProvider>
-      </body>
+      <body className="font-sans bg-farm-background">{children}</body>
     </html>
   );
 }

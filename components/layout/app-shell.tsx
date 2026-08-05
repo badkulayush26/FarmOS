@@ -1,28 +1,26 @@
-'use client';
-
 import { Sidebar } from '@/components/layout/sidebar';
 import { TopNav } from '@/components/layout/top-nav';
-import { CommandPalette } from '@/components/layout/command-palette';
-import { FAB } from '@/components/layout/fab';
+import type { Membership } from '@/lib/types';
 
+/*
+  Server component. Pages fetch their own data and hand the membership down,
+  so the shell renders with the farm name already in the HTML — no flash of
+  "loading…" in the sidebar on every navigation.
+*/
 export function AppShell({
+  membership,
   children,
-  searchPlaceholder,
-  onSearchChange,
 }: {
+  membership: Membership;
   children: React.ReactNode;
-  searchPlaceholder?: string;
-  onSearchChange?: (val: string) => void;
 }) {
   return (
     <>
-      <Sidebar />
-      <main className="ml-64 min-h-screen flex flex-col">
-        <TopNav searchPlaceholder={searchPlaceholder} onSearchChange={onSearchChange} />
-        {children}
-      </main>
-      <CommandPalette />
-      <FAB />
+      <Sidebar membership={membership} />
+      <div className="md:ml-64 min-h-screen flex flex-col">
+        <TopNav membership={membership} />
+        <main className="flex-1">{children}</main>
+      </div>
     </>
   );
 }

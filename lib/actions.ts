@@ -1,0 +1,749 @@
+'use server';
+
+import { revalidatePath } from 'next/cache';
+import { createSupabaseActionClient } from '@/lib/supabase-server';
+import { getMembership } from '@/lib/queries';
+import type {
+  ActivityStatus, ActivityType, AttendanceStatus, FieldStatus, InventoryCategory,
+  MemberRole, PriorityLevel, ResourceCategory, ResourceStatus, SeasonType,
+  TransactionKind, WorkerType,
+} from '@/lib/types';
+
+/*
+  Write side of the app. Everything runs on the server so that:
+    - the organisation_id is taken from the session, never from the client
+    - multi-table writes go through one RPC inside a transaction
+    - a failed write returns a message the UI can show, instead of throwing
+
+  RLS still applies on top of all of this; these actions are a convenience
+  and a validation layer, not the security boundary.
+*/
+
+export type ActionResult<T = undefined> =
+  | { ok: true; data?: T }
+  | { ok: false; error: string };
+
+function fail(error: unknown): ActionResult<never> {
+  const message =
+    typeof error === 'string'
+      ? error
+      : error instanceof Error
+        ? error.message
+        : (error as { message?: string })?.message ?? 'Something went wrong';
+  return { ok: false, error: message };
+}
+
+/** Resolves the caller's org and rejects roles that may not write. */
+async function requireWriteAccess(allowed: MemberRole[] = ['owner', 'manager', 'supervisor']) {
+  const membership = await getMembership();
+  if (!membership) throw new Error('You are not part of a farm yet.');
+  if (!allowed.includes(membership.role)) {
+    throw new Error('Your role does not allow this change.');
+  }
+  return membership;
+}
+
+function refresh(...paths: string[]) {
+  paths.forEach((p) => revalidatePath(p));
+}
+
+// ============================================================
+// Onboarding
+// ============================================================
+
+export async function createOrganizationAction(input: {
+  orgName: string;
+  farmName: string;
+  village?: string;
+  district?: string;
+  state?: string;
+  totalAcres?: number;
+  seasonType?: SeasonType;
+  seedStarterData?: boolean;
+}): Promise<ActionResult<{ organizationId: string }>> {
+  try {
+    const supabase = createSupabaseActionClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return fail('Please sign in first.');
+
+    if (!input.orgName?.trim() || !input.farmName?.trim()) {
+      return fail('Farm name is required.');
+    }
+
+    const { data, error } = await supabase.rpc('create_organization', {
+      p_org_name: input.orgName.trim(),
+      p_farm_name: input.farmName.trim(),
+      p_village: input.village?.trim() || null,
+      p_district: input.district?.trim() || null,
+      p_state: input.state?.trim() || null,
+      p_total_acres: input.totalAcres ?? 0,
+      p_season_name: null,
+      p_season_type: input.seasonType ?? 'kharif',
+    });
+    if (error) return fail(error);
+
+    const row = Array.isArray(data) ? data[0] : data;
+    const organizationId = row?.organization_id as string;
+
+    if (input.seedStarterData && organizationId && row?.farm_id) {
+      // Best effort: a failed seed must not block onboarding.
+      await supabase.rpc('seed_starter_data', {
+        p_org: organizationId,
+        p_farm: row.farm_id,
+      });
+    }
+
+    refresh('/', '/settings');
+    return { ok: true, data: { organizationId } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Fields
+// ============================================================
+
+export async function saveFieldAction(input: {
+  id?: string;
+  name: string;
+  areaAcres: number;
+  status: FieldStatus;
+  soilType?: string;
+  crop?: string;
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm, activeSeason } = await requireWriteAccess();
+    if (!farm) return fail('Add a farm first.');
+    if (!input.name?.trim()) return fail('Field name is required.');
+    if (input.areaAcres < 0) return fail('Area cannot be negative.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm.id,
+      name: input.name.trim(),
+      area_acres: input.areaAcres,
+      status: input.status,
+      soil_type: input.soilType?.trim() || null,
+      notes: input.notes?.trim() || null,
+    };
+
+    let fieldId = input.id;
+    if (fieldId) {
+      const { error } = await supabase.from('fields').update(payload).eq('id', fieldId);
+      if (error) return fail(error);
+    } else {
+      const { data, error } = await supabase
+        .from('fields').insert(payload).select('id').single();
+      if (error) return fail(error);
+      fieldId = data.id;
+    }
+
+    // Crop is per season, so it lands in field_seasons rather than on the field.
+    if (input.crop?.trim() && activeSeason && fieldId) {
+      const { error } = await supabase.from('field_seasons').upsert(
+        {
+          organization_id: organization.id,
+          field_id: fieldId,
+          season_id: activeSeason.id,
+          crop: input.crop.trim(),
+        },
+        { onConflict: 'field_id,season_id' }
+      );
+      if (error) return fail(error);
+    }
+
+    refresh('/fields', '/', '/reports');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteFieldAction(id: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.from('fields').delete().eq('id', id);
+    if (error) return fail(error);
+    refresh('/fields', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Workers & attendance
+// ============================================================
+
+export async function saveWorkerAction(input: {
+  id?: string;
+  name: string;
+  role: string;
+  workerType: WorkerType;
+  phone?: string;
+  dailyWage?: number | null;
+  isActive?: boolean;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm } = await requireWriteAccess();
+    if (!input.name?.trim()) return fail('Worker name is required.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm?.id ?? null,
+      name: input.name.trim(),
+      role: input.role?.trim() || 'Field Worker',
+      worker_type: input.workerType,
+      phone: input.phone?.trim() || null,
+      daily_wage: input.dailyWage ?? null,
+      is_active: input.isActive ?? true,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('workers').update(payload).eq('id', input.id)
+      : await supabase.from('workers').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/team', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function markAttendanceAction(input: {
+  workerId: string;
+  date: string;
+  status: AttendanceStatus;
+  wagePaid?: number | null;
+}): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess();
+    const supabase = createSupabaseActionClient();
+
+    const { error } = await supabase.from('attendance').upsert(
+      {
+        organization_id: organization.id,
+        worker_id: input.workerId,
+        work_date: input.date,
+        status: input.status,
+        wage_paid: input.wagePaid ?? null,
+      },
+      { onConflict: 'worker_id,work_date' }
+    );
+    if (error) return fail(error);
+
+    refresh('/team');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Resources
+// ============================================================
+
+export async function saveResourceAction(input: {
+  id?: string;
+  name: string;
+  category: ResourceCategory;
+  status: ResourceStatus;
+  location?: string;
+  unitCount?: number;
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm } = await requireWriteAccess();
+    if (!input.name?.trim()) return fail('Name is required.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm?.id ?? null,
+      name: input.name.trim(),
+      category: input.category,
+      status: input.status,
+      location: input.location?.trim() || null,
+      unit_count: Math.max(1, input.unitCount ?? 1),
+      notes: input.notes?.trim() || null,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('resources').update(payload).eq('id', input.id)
+      : await supabase.from('resources').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/resources', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteResourceAction(id: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.from('resources').delete().eq('id', id);
+    if (error) return fail(error);
+    refresh('/resources');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Activities
+// ============================================================
+
+export async function saveActivityAction(input: {
+  id?: string;
+  title: string;
+  activityType: ActivityType;
+  fieldId?: string | null;
+  supervisorWorkerId?: string | null;
+  plannedFor?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
+  priority?: PriorityLevel;
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm, activeSeason } = await requireWriteAccess();
+    if (!farm) return fail('Add a farm first.');
+    if (!input.title?.trim()) return fail('Title is required.');
+
+    const supabase = createSupabaseActionClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm.id,
+      field_id: input.fieldId || null,
+      season_id: activeSeason?.id ?? null,
+      title: input.title.trim(),
+      activity_type: input.activityType,
+      priority: input.priority ?? 'normal',
+      planned_for: input.plannedFor || null,
+      start_time: input.startTime || null,
+      end_time: input.endTime || null,
+      supervisor_worker_id: input.supervisorWorkerId || null,
+      notes: input.notes?.trim() || null,
+      created_by: user?.id ?? null,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('activities').update(payload).eq('id', input.id)
+      : await supabase.from('activities').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/planner', '/', '/reports');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setActivityStatusAction(
+  id: string,
+  status: ActivityStatus
+): Promise<ActionResult> {
+  try {
+    await requireWriteAccess();
+    const supabase = createSupabaseActionClient();
+
+    const patch: Record<string, unknown> = { status };
+    if (status === 'in_progress') patch.started_at = new Date().toISOString();
+    if (status === 'completed') patch.completed_at = new Date().toISOString();
+
+    const { error } = await supabase.from('activities').update(patch).eq('id', id);
+    if (error) return fail(error);
+
+    refresh('/planner', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Closes an activity, its stock consumption and its cost in one transaction. */
+export async function completeActivityAction(input: {
+  activityId: string;
+  consumed?: { item_id: string; quantity: number }[];
+  expenseAmount?: number | null;
+  expenseCategory?: string | null;
+}): Promise<ActionResult> {
+  try {
+    await requireWriteAccess();
+    const supabase = createSupabaseActionClient();
+
+    const { error } = await supabase.rpc('complete_activity', {
+      p_activity_id: input.activityId,
+      p_consumed: input.consumed ?? [],
+      p_expense_amount: input.expenseAmount ?? null,
+      p_expense_category: input.expenseCategory ?? null,
+    });
+    if (error) return fail(error);
+
+    refresh('/planner', '/', '/inventory', '/finance', '/reports');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteActivityAction(id: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.from('activities').delete().eq('id', id);
+    if (error) return fail(error);
+    refresh('/planner', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Inventory
+// ============================================================
+
+export async function saveInventoryItemAction(input: {
+  id?: string;
+  name: string;
+  category: InventoryCategory;
+  unit: string;
+  reorderLevel?: number | null;
+  storageLocation?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm } = await requireWriteAccess();
+    if (!input.name?.trim()) return fail('Item name is required.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm?.id ?? null,
+      name: input.name.trim(),
+      category: input.category,
+      unit: input.unit?.trim() || 'kg',
+      reorder_level: input.reorderLevel ?? null,
+      storage_location: input.storageLocation?.trim() || null,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('inventory_items').update(payload).eq('id', input.id)
+      : await supabase.from('inventory_items').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/inventory');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Stock in + matching expense, atomically. */
+export async function recordPurchaseAction(input: {
+  itemId: string;
+  quantity: number;
+  unitPrice?: number | null;
+  supplier?: string;
+}): Promise<ActionResult> {
+  try {
+    await requireWriteAccess();
+    if (!input.quantity || input.quantity <= 0) {
+      return fail('Enter a quantity greater than zero.');
+    }
+
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.rpc('record_stock_purchase', {
+      p_item_id: input.itemId,
+      p_quantity: input.quantity,
+      p_unit_price: input.unitPrice ?? null,
+      p_supplier: input.supplier?.trim() || null,
+      p_occurred_on: new Date().toISOString().slice(0, 10),
+    });
+    if (error) return fail(error);
+
+    refresh('/inventory', '/finance', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Stock out with no linked activity — spillage, manual issue, correction. */
+export async function recordMovementAction(input: {
+  itemId: string;
+  quantity: number;
+  movementType: 'consumption' | 'sale' | 'adjustment' | 'wastage' | 'harvest_in';
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess();
+    if (!input.quantity || input.quantity === 0) {
+      return fail('Enter a quantity.');
+    }
+
+    const outward = ['consumption', 'sale', 'wastage'].includes(input.movementType);
+    const signed = outward ? -Math.abs(input.quantity) : input.quantity;
+
+    const supabase = createSupabaseActionClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const { error } = await supabase.from('inventory_movements').insert({
+      organization_id: organization.id,
+      item_id: input.itemId,
+      movement_type: input.movementType,
+      quantity: signed,
+      notes: input.notes?.trim() || null,
+      created_by: user?.id ?? null,
+    });
+    if (error) return fail(error);
+
+    refresh('/inventory', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Finance
+// ============================================================
+
+export async function saveTransactionAction(input: {
+  kind: TransactionKind;
+  category: string;
+  amount: number;
+  party?: string;
+  fieldId?: string | null;
+  occurredOn?: string;
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm, activeSeason } = await requireWriteAccess();
+    if (!input.amount || input.amount <= 0) return fail('Enter an amount greater than zero.');
+    if (!input.category?.trim()) return fail('Choose a category.');
+
+    const supabase = createSupabaseActionClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    const { error } = await supabase.from('transactions').insert({
+      organization_id: organization.id,
+      farm_id: farm?.id ?? null,
+      field_id: input.fieldId || null,
+      season_id: activeSeason?.id ?? null,
+      kind: input.kind,
+      category: input.category.trim(),
+      amount: input.amount,
+      party: input.party?.trim() || null,
+      occurred_on: input.occurredOn || new Date().toISOString().slice(0, 10),
+      notes: input.notes?.trim() || null,
+      created_by: user?.id ?? null,
+    });
+    if (error) return fail(error);
+
+    refresh('/finance', '/reports', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveBudgetAction(input: {
+  category: string;
+  plannedAmount: number;
+}): Promise<ActionResult> {
+  try {
+    const { organization, activeSeason } = await requireWriteAccess(['owner', 'manager']);
+    if (!activeSeason) return fail('Create a season first.');
+
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.from('budgets').upsert(
+      {
+        organization_id: organization.id,
+        season_id: activeSeason.id,
+        category: input.category.trim(),
+        planned_amount: input.plannedAmount,
+      },
+      { onConflict: 'season_id,category' }
+    );
+    if (error) return fail(error);
+
+    refresh('/finance');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ============================================================
+// Seasons & settings
+// ============================================================
+
+export async function createSeasonAction(input: {
+  name: string;
+  seasonType: SeasonType;
+  startDate: string;
+  makeActive?: boolean;
+}): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess(['owner', 'manager']);
+    if (!input.name?.trim()) return fail('Season name is required.');
+
+    const supabase = createSupabaseActionClient();
+
+    if (input.makeActive) {
+      await supabase
+        .from('seasons')
+        .update({ is_active: false })
+        .eq('organization_id', organization.id);
+    }
+
+    const { error } = await supabase.from('seasons').insert({
+      organization_id: organization.id,
+      name: input.name.trim(),
+      season_type: input.seasonType,
+      start_date: input.startDate,
+      is_active: input.makeActive ?? false,
+    });
+    if (error) return fail(error);
+
+    refresh('/settings', '/finance', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function activateSeasonAction(seasonId: string): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+
+    await supabase
+      .from('seasons')
+      .update({ is_active: false })
+      .eq('organization_id', organization.id);
+
+    const { error } = await supabase
+      .from('seasons')
+      .update({ is_active: true })
+      .eq('id', seasonId);
+    if (error) return fail(error);
+
+    refresh('/settings', '/finance', '/fields', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function updateFarmProfileAction(input: {
+  orgName?: string;
+  farmName?: string;
+  village?: string;
+  district?: string;
+  state?: string;
+  totalAcres?: number;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm } = await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+
+    if (input.orgName?.trim()) {
+      const { error } = await supabase
+        .from('organizations')
+        .update({ name: input.orgName.trim() })
+        .eq('id', organization.id);
+      if (error) return fail(error);
+    }
+
+    if (farm) {
+      const { error } = await supabase
+        .from('farms')
+        .update({
+          name: input.farmName?.trim() || farm.name,
+          village: input.village?.trim() || null,
+          district: input.district?.trim() || null,
+          state: input.state?.trim() || null,
+          total_acres: input.totalAcres ?? farm.total_acres,
+        })
+        .eq('id', farm.id);
+      if (error) return fail(error);
+    }
+
+    refresh('/settings', '/');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function addMemberAction(input: {
+  email: string;
+  role: MemberRole;
+}): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess(['owner', 'manager']);
+    if (!input.email?.trim()) return fail('Enter an email address.');
+
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.rpc('add_member_by_email', {
+      p_org: organization.id,
+      p_email: input.email.trim(),
+      p_role: input.role,
+    });
+    if (error) return fail(error);
+
+    refresh('/settings');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function updateMemberRoleAction(
+  memberId: string,
+  role: MemberRole
+): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner']);
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase
+      .from('organization_members')
+      .update({ role })
+      .eq('id', memberId);
+    if (error) return fail(error);
+    refresh('/settings');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function removeMemberAction(memberId: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner']);
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase
+      .from('organization_members')
+      .delete()
+      .eq('id', memberId);
+    if (error) return fail(error);
+    refresh('/settings');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}

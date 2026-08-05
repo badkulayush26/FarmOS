@@ -1,5 +1,9 @@
 # ADR-005: Role-Based Access Control (RBAC) & Security
 
+> **Implementation status (Aug 2026): IMPLEMENTED**
+>
+> Five roles in the `member_role` enum, enforced by RLS policies rather than UI checks. See `supabase/migrations/20260805091000_rls_policies.sql`.
+
 ## Status
 Accepted
 

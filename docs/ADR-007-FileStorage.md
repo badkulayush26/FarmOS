@@ -1,5 +1,9 @@
 # ADR-007: File Storage & Asset Management Architecture
 
+> **Implementation status (Aug 2026): NOT IMPLEMENTED**
+>
+> No uploads exist yet. Supabase Storage is not configured.
+
 ## Status
 Accepted
 

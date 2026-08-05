@@ -1,66 +1,155 @@
 # FarmOS 🌾
 
-FarmOS is a modern, activity-centric Agricultural Operations Hub and Management Platform built with Next.js App Router, Tailwind CSS, TypeScript, and Supabase.
+Farm records for Indian smallholdings. Fields, daily work, workers and wages,
+stock, and money — written once, readable whenever you need it.
 
-## ✨ Key Features
+Built with Next.js App Router, TypeScript, Tailwind and Supabase.
 
-- 📊 **Operations Hub & Real-time Dashboard**: Track field KPIs, active machinery, labor allocation, and weather context.
-- 📋 **Activity-Centric Management & Planner**: Manage tasks, scheduled agricultural operations, and historical activity feeds.
-- ⚠️ **Critical Status & Alerts System**: Automated alerts for equipment maintenance, fuel reserves, soil moisture, and weather alerts.
-- 🛰️ **Field Surveillance & Monitoring**: Sector camera feeds and environmental monitoring.
-- ⚡ **Supabase Integration**: Data persistence for tasks, activity logs, and system alerts.
-- 🎨 **Modern Farm Operations Design System**: Material 3 inspired tokens, custom color palette, responsive bento-grid layouts.
+---
 
-## 🏗️ Architecture & Docs
+## Getting started
 
-Detailed Architecture Decision Records (ADRs) are available in the [`docs/`](./docs) folder:
-- [ADR-001: Multi-Tenant Schema](./docs/ADR-001-Multi-Tenant.md)
-- [ADR-002: Next.js App Router](./docs/ADR-002-NextJS-AppRouter.md)
-- [ADR-003: PostGIS Spatial Data](./docs/ADR-003-PostGIS.md)
-- [ADR-004: Activity-Centric Architecture](./docs/ADR-004-Activity-Centric-Architecture.md)
-- [ADR-005: Role-Based Access Control (RBAC)](./docs/ADR-005-RBAC.md)
-- [ADR-006: React Query Integration](./docs/ADR-006-ReactQuery.md)
-- [ADR-007: File Storage & Media](./docs/ADR-007-FileStorage.md)
-- [ADR-008: Notification System](./docs/ADR-008-NotificationSystem.md)
+You need Node 18+ and a free Supabase project.
 
-## 🚀 Getting Started
+### 1. Create a Supabase project
 
-### Prerequisites
+Go to [supabase.com/dashboard](https://supabase.com/dashboard), create a
+project, and note the **Project URL** and the **anon public** key from
+*Project Settings → API*.
 
-- Node.js 18+ 
-- npm or yarn
+### 2. Configure the app
 
-### Installation
+```bash
+git clone https://github.com/badkulayush26/FarmOS.git
+cd FarmOS
+npm install
+```
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/badkulayush26/FarmOS.git
-   cd FarmOS
-   ```
+Create `.env` in the project root:
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+```bash
+NEXT_PUBLIC_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+```
 
-3. Set up environment variables:
-   Copy `.env` example and configure your Supabase credentials:
-   ```bash
-   NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-   ```
+`.env` is gitignored — the anon key is safe in the browser, but the file still
+stays out of the repo.
 
-4. Run the development server:
-   ```bash
-   npm run dev
-   ```
+### 3. Apply the database schema
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to view the application.
+Open the Supabase dashboard → **SQL Editor**, and run the three migration
+files **in order**:
 
-## 🛠️ Built With
+1. `supabase/migrations/20260805090000_farmos_baseline.sql` — tables, enums, triggers
+2. `supabase/migrations/20260805091000_rls_policies.sql` — row level security and grants
+3. `supabase/migrations/20260805092000_functions.sql` — signup trigger and RPCs
 
-- **Framework**: [Next.js 13](https://nextjs.org/) (App Router)
-- **Database / Auth**: [Supabase](https://supabase.com/)
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Icons**: [Lucide React](https://lucide.dev/) & Google Material Symbols
-- **UI Components**: Radix UI primitives
+Or, with the Supabase CLI:
+
+```bash
+supabase link --project-ref YOUR-PROJECT-REF
+supabase db push
+```
+
+### 4. Turn off email confirmation (optional, for local testing)
+
+*Authentication → Providers → Email* → disable **Confirm email**, so signup
+signs you straight in instead of waiting on an email.
+
+### 5. Run it
+
+```bash
+npm run dev
+```
+
+Open <http://localhost:3000>, click **Create an account**, and the app walks
+you through naming your farm.
+
+---
+
+## How it fits together
+
+```
+Browser ──▶ Next.js Server Components ──▶ Supabase Postgres
+             (lib/queries.ts, read)          │
+        ──▶ Next.js Server Actions ──────────┤   RLS decides every row
+             (lib/actions.ts, write)         │
+                                             └── RPCs for multi-table writes
+```
+
+There is no separate API server. The parts that genuinely need a backend live
+in two places:
+
+| Concern | Where it lives |
+|---|---|
+| Reads | Server Components — `lib/queries.ts` |
+| Simple writes | Server Actions — `lib/actions.ts` |
+| Multi-table writes | Postgres functions — `complete_activity()`, `record_stock_purchase()`, `create_organization()` |
+| Derived data | Triggers — the inventory balance is never written by hand |
+| Authorization | RLS policies, not UI checks |
+
+### Data model
+
+```
+organizations ──┬── organization_members (user ↔ org ↔ role)   ← keystone for RLS
+                ├── farms ── fields ── field_seasons (crop history)
+                ├── seasons                    (Kharif/Rabi — first class)
+                ├── workers ── attendance
+                ├── resources                  (tractors, pumps, implements)
+                ├── activities ─┬── activity_workers
+                │               └── activity_resources
+                ├── inventory_items ── inventory_movements (append-only ledger)
+                │                   └── inventory_balances  (trigger-maintained)
+                └── transactions, budgets, suppliers
+```
+
+Three rules the schema sticks to:
+
+1. **`organization_id` on every tenant table**, even where it is derivable, so
+   each RLS policy is one indexed column compare instead of a join.
+2. **Ledgers are append-only.** Stock quantity is never overwritten; the
+   balance is derived by trigger, so it cannot drift.
+3. **Activities are the spine.** Finishing a job writes the stock it consumed
+   and the money it cost in the same transaction, so reports build themselves.
+
+### Roles
+
+| Role | Can do |
+|---|---|
+| Owner | Everything, including members and deletes |
+| Manager | Everything except removing the owner |
+| Supervisor | Daily work, stock, attendance, job costs — no budgets |
+| Worker | Read, and update work they supervise |
+| Viewer | Read only |
+
+---
+
+## Verifying security
+
+Tenant isolation and role enforcement are tested against a throwaway local
+Postgres — no Supabase project needed:
+
+```bash
+./supabase/tests/run.sh
+```
+
+It applies all migrations, creates two farmers, and checks that one cannot
+read or write the other's rows, that a supervisor cannot set budgets or add
+members, and that the `anon` role is locked out entirely.
+
+---
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server |
+| `npm run build` | Production build |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm run lint` | ESLint |
+
+## Architecture decisions
+
+ADRs live in [`docs/`](./docs). Each one now carries an implementation status
+banner, because several were written ahead of the code and describe things
+that are not built yet (PostGIS, file storage, notifications).

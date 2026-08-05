@@ -1,5 +1,9 @@
 # ADR-004: Activity-Centric Event-Driven Model
 
+> **Implementation status (Aug 2026): IMPLEMENTED**
+>
+> `activities` is the spine; `complete_activity()` writes stock movements and expenses in the same transaction.
+
 ## Status
 Accepted
 

@@ -1,5 +1,9 @@
 # ADR-008: Notifications & Async Background Worker Architecture
 
+> **Implementation status (Aug 2026): NOT IMPLEMENTED**
+>
+> No queue, worker or notification delivery exists. Alerts are computed on the dashboard at read time.
+
 ## Status
 Accepted
 

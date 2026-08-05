@@ -1,5 +1,9 @@
 # ADR-002: Next.js App Router Architecture
 
+> **Implementation status (Aug 2026): IMPLEMENTED**
+>
+> Pages are Server Components; mutations go through Server Actions in `lib/actions.ts`.
+
 ## Status
 Accepted
 

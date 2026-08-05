@@ -1,108 +1,243 @@
-'use client';
-
+import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
-import { farmProfile } from '@/lib/farmos-data';
+import {
+  getActivities, getFields, getTransactions, getWorkers, requireMembership,
+} from '@/lib/queries';
+import {
+  activityTypeLabels, formatINR, formatNumber,
+} from '@/lib/constants';
+import { EmptyState, StatCard } from '@/components/kit';
+import type { ActivityType } from '@/lib/types';
 
-const reportCards = [
-  {
-    title: 'Daily Work Summary',
-    description: 'Activities completed, pending work, labour count, machinery used, and diesel movement.',
-    icon: 'today',
-    cadence: 'Daily',
-  },
-  {
-    title: 'Field Activity History',
-    description: 'Field-wise timeline covering sowing, spraying, irrigation, repairs, photos, and notes.',
-    icon: 'timeline',
-    cadence: 'Per field',
-  },
-  {
-    title: 'Machine Utilization',
-    description: 'Tractor usage, implement allocation, maintenance events, and fuel consumption.',
-    icon: 'agriculture',
-    cadence: 'Weekly',
-  },
-  {
-    title: 'Inventory Movement',
-    description: 'Diesel, seed, fertilizer, chemicals, spare parts, purchases, consumption, and alerts.',
-    icon: 'inventory_2',
-    cadence: 'Weekly',
-  },
-  {
-    title: 'Season Finance',
-    description: 'Costs by field, crop, activity, machine, labour, and warehouse movement.',
-    icon: 'payments',
-    cadence: 'Season',
-  },
-  {
-    title: 'Owner Transparency Pack',
-    description: 'A concise PDF-ready view for evening review with Bheekam and Vicky.',
-    icon: 'picture_as_pdf',
-    cadence: 'On demand',
-  },
-];
+export const dynamic = 'force-dynamic';
 
-export default function ReportsPage() {
+/*
+  Every number here is derived from activities and transactions. Nothing is
+  stored twice, so a report can never drift from the underlying records.
+*/
+export default async function ReportsPage() {
+  const membership = await requireMembership();
+  const orgId = membership.organization.id;
+  const seasonId = membership.activeSeason?.id;
+
+  const [activities, transactions, fields, workers] = await Promise.all([
+    getActivities(orgId, 1000),
+    getTransactions(orgId, seasonId),
+    getFields(orgId, seasonId),
+    getWorkers(orgId),
+  ]);
+
+  const completed = activities.filter((a) => a.status === 'completed');
+
+  const workByType = new Map<ActivityType, number>();
+  completed.forEach((a) =>
+    workByType.set(a.activity_type, (workByType.get(a.activity_type) ?? 0) + 1)
+  );
+  const sortedWork = [...workByType.entries()].sort((a, b) => b[1] - a[1]);
+
+  const expense = transactions
+    .filter((t) => t.kind === 'expense')
+    .reduce((s, t) => s + Number(t.amount), 0);
+  const revenue = transactions
+    .filter((t) => t.kind === 'revenue')
+    .reduce((s, t) => s + Number(t.amount), 0);
+
+  const totalAcres = fields.reduce((s, f) => s + Number(f.area_acres), 0);
+
+  const cropSummary = new Map<string, { acres: number; fields: number }>();
+  fields.forEach((f) => {
+    if (!f.crop) return;
+    const entry = cropSummary.get(f.crop) ?? { acres: 0, fields: 0 };
+    entry.acres += Number(f.area_acres);
+    entry.fields += 1;
+    cropSummary.set(f.crop, entry);
+  });
+
+  const perFieldCost = new Map<string, number>();
+  transactions
+    .filter((t) => t.kind === 'expense' && t.field_name)
+    .forEach((t) =>
+      perFieldCost.set(
+        t.field_name as string,
+        (perFieldCost.get(t.field_name as string) ?? 0) + Number(t.amount)
+      )
+    );
+
+  const hasData = activities.length > 0 || transactions.length > 0;
+
   return (
-    <AppShell searchPlaceholder="Search reports, fields, activities, or costs...">
-      <div className="p-8 flex-1 min-h-[calc(100vh-64px)] bg-farm-surface-bright">
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
-          <div>
-            <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-2">
-              Reports
-            </p>
-            <h2 className="text-headline-lg font-bold text-farm-on-surface tracking-tight">
-              Operational Intelligence
-            </h2>
-            <p className="text-farm-on-surface-variant text-body-md mt-1">
-              Convert daily activity logs into owner-ready summaries for {farmProfile.farmName}.
-            </p>
-          </div>
-          <button className="px-4 py-2.5 bg-farm-primary text-white font-label-md text-xs font-semibold rounded-lg hover:bg-farm-primary/90 transition-all flex items-center gap-2 active:scale-95">
-            <span className="material-symbols-outlined text-[18px]">file_download</span>
-            Export PDF
-          </button>
+    <AppShell membership={membership}>
+      <div className="p-gutter max-w-[1600px] mx-auto w-full">
+        <div className="mb-xl">
+          <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
+            {membership.activeSeason?.name ?? 'All time'}
+          </p>
+          <h2 className="text-3xl font-bold tracking-tight">Reports</h2>
+          <p className="text-sm text-farm-on-surface-variant mt-1">
+            Built from your work records and money entries
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
-          <div className="bg-white p-6 rounded-xl border border-farm-outline-variant/20 shadow-sm">
-            <p className="text-xs text-farm-on-surface-variant font-medium uppercase tracking-wider">Farm</p>
-            <h3 className="text-2xl font-bold text-farm-on-surface mt-2">{farmProfile.farmName}</h3>
-            <p className="text-sm text-farm-on-surface-variant mt-1">{farmProfile.location}</p>
-          </div>
-          <div className="bg-white p-6 rounded-xl border border-farm-outline-variant/20 shadow-sm">
-            <p className="text-xs text-farm-on-surface-variant font-medium uppercase tracking-wider">Mapped Coverage</p>
-            <h3 className="text-2xl font-bold text-farm-on-surface mt-2">
-              {farmProfile.mappedAcreage} / {farmProfile.totalAcreage} acres
-            </h3>
-            <p className="text-sm text-farm-on-surface-variant mt-1">{farmProfile.mappedFields} fields from current KML</p>
-          </div>
-          <div className="bg-white p-6 rounded-xl border border-farm-outline-variant/20 shadow-sm">
-            <p className="text-xs text-farm-on-surface-variant font-medium uppercase tracking-wider">Season</p>
-            <h3 className="text-2xl font-bold text-farm-on-surface mt-2">{farmProfile.currentSeason}</h3>
-            <p className="text-sm text-farm-on-surface-variant mt-1">Current crop: {farmProfile.currentCrop}</p>
-          </div>
-        </div>
+        {!hasData ? (
+          <EmptyState
+            icon="leaderboard"
+            title="Nothing to report yet"
+            description="Once you record some work and expenses, this page fills in on its own — crop area, cost per acre, and where your money goes."
+          />
+        ) : (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-md mb-xl">
+              <StatCard
+                label="Jobs finished"
+                value={completed.length}
+                icon="task_alt"
+                tone="success"
+              />
+              <StatCard
+                label="Land under crop"
+                value={formatNumber(totalAcres)}
+                unit="acres"
+                icon="map"
+              />
+              <StatCard
+                label="Cost per acre"
+                value={totalAcres > 0 ? formatINR(expense / totalAcres, true) : '—'}
+                icon="calculate"
+              />
+              <StatCard
+                label={revenue - expense >= 0 ? 'Net profit' : 'Net loss'}
+                value={formatINR(Math.abs(revenue - expense), true)}
+                icon="account_balance"
+                tone={revenue - expense >= 0 ? 'success' : 'danger'}
+              />
+            </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {reportCards.map((report) => (
-            <article key={report.title} className="bg-white rounded-xl border border-farm-outline-variant/20 p-6 shadow-sm hover:shadow-md transition-all">
-              <div className="flex items-start justify-between gap-4">
-                <div className="h-12 w-12 rounded-xl bg-farm-primary/10 text-farm-primary flex items-center justify-center">
-                  <span className="material-symbols-outlined">{report.icon}</span>
-                </div>
-                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-1 rounded-full bg-farm-surface-container text-farm-on-surface-variant">
-                  {report.cadence}
-                </span>
-              </div>
-              <h3 className="text-lg font-bold text-farm-on-surface mt-5">{report.title}</h3>
-              <p className="text-sm text-farm-on-surface-variant mt-2 leading-6">{report.description}</p>
-              <button className="mt-5 text-sm font-bold text-farm-primary hover:underline">
-                Open report
-              </button>
-            </article>
-          ))}
-        </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-lg">
+              <section className="bg-white rounded-2xl border border-farm-outline-variant/30 p-lg">
+                <h3 className="font-bold mb-4">What has been grown</h3>
+                {cropSummary.size === 0 ? (
+                  <p className="text-sm text-farm-outline">
+                    No crops recorded.{' '}
+                    <Link href="/fields" className="text-farm-primary font-bold hover:underline">
+                      Add crops to your fields
+                    </Link>
+                    .
+                  </p>
+                ) : (
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left text-[11px] uppercase tracking-wider text-farm-outline border-b border-farm-outline-variant/30">
+                        <th className="pb-2 font-bold">Crop</th>
+                        <th className="pb-2 font-bold text-right">Fields</th>
+                        <th className="pb-2 font-bold text-right">Acres</th>
+                        <th className="pb-2 font-bold text-right">Share</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-farm-outline-variant/20">
+                      {[...cropSummary.entries()]
+                        .sort((a, b) => b[1].acres - a[1].acres)
+                        .map(([crop, data]) => (
+                          <tr key={crop}>
+                            <td className="py-2 font-semibold">{crop}</td>
+                            <td className="py-2 text-right text-farm-outline">
+                              {data.fields}
+                            </td>
+                            <td className="py-2 text-right">{formatNumber(data.acres)}</td>
+                            <td className="py-2 text-right text-farm-outline">
+                              {totalAcres > 0
+                                ? `${((data.acres / totalAcres) * 100).toFixed(0)}%`
+                                : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                )}
+              </section>
+
+              <section className="bg-white rounded-2xl border border-farm-outline-variant/30 p-lg">
+                <h3 className="font-bold mb-4">Work done, by type</h3>
+                {sortedWork.length === 0 ? (
+                  <p className="text-sm text-farm-outline">No finished work yet.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {sortedWork.map(([type, count]) => {
+                      const pct = (count / completed.length) * 100;
+                      return (
+                        <div key={type}>
+                          <div className="flex justify-between text-sm mb-1">
+                            <span className="font-semibold">
+                              {activityTypeLabels[type]}
+                            </span>
+                            <span className="text-farm-outline">{count} times</span>
+                          </div>
+                          <div className="h-2 bg-farm-surface-container rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-farm-primary rounded-full"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white rounded-2xl border border-farm-outline-variant/30 p-lg lg:col-span-2">
+                <h3 className="font-bold mb-4">Cost per field</h3>
+                {perFieldCost.size === 0 ? (
+                  <p className="text-sm text-farm-outline">
+                    No field-linked expenses yet. Pick a field when you add a money
+                    entry and this fills in.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-[11px] uppercase tracking-wider text-farm-outline border-b border-farm-outline-variant/30">
+                          <th className="pb-2 font-bold">Field</th>
+                          <th className="pb-2 font-bold">Crop</th>
+                          <th className="pb-2 font-bold text-right">Acres</th>
+                          <th className="pb-2 font-bold text-right">Spent</th>
+                          <th className="pb-2 font-bold text-right">Per acre</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-farm-outline-variant/20">
+                        {[...perFieldCost.entries()]
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([name, cost]) => {
+                            const field = fields.find((f) => f.name === name);
+                            const acres = field ? Number(field.area_acres) : 0;
+                            return (
+                              <tr key={name}>
+                                <td className="py-2 font-semibold">{name}</td>
+                                <td className="py-2 text-farm-outline">
+                                  {field?.crop ?? '—'}
+                                </td>
+                                <td className="py-2 text-right">
+                                  {acres > 0 ? formatNumber(acres) : '—'}
+                                </td>
+                                <td className="py-2 text-right">{formatINR(cost)}</td>
+                                <td className="py-2 text-right font-bold">
+                                  {acres > 0 ? formatINR(cost / acres) : '—'}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </div>
+
+            <p className="text-xs text-farm-outline mt-lg">
+              Based on {activities.length} work records, {transactions.length} money
+              entries and {workers.length} workers.
+            </p>
+          </>
+        )}
       </div>
     </AppShell>
   );
