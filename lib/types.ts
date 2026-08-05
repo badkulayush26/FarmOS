@@ -195,6 +195,9 @@ export type InventoryItemWithBalance = InventoryItem & {
 export type FieldWithCrop = Field & {
   crop: string | null;
   variety: string | null;
+  /** Quintals, from field_seasons. Null until the farmer records them. */
+  expectedYield: number | null;
+  actualYield: number | null;
 };
 
 /** Everything the shell needs to render for the signed-in user. */

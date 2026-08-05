@@ -88,21 +88,27 @@ export async function getFields(orgId: string, seasonId?: string | null) {
     .order('name');
 
   const rows = (fields ?? []) as Field[];
+  const blank = { crop: null, variety: null, expectedYield: null, actualYield: null };
   if (!seasonId || rows.length === 0) {
-    return rows.map((f) => ({ ...f, crop: null, variety: null })) as FieldWithCrop[];
+    return rows.map((f) => ({ ...f, ...blank })) as FieldWithCrop[];
   }
 
   const { data: crops } = await supabase
     .from('field_seasons')
-    .select('field_id, crop, variety')
+    .select('field_id, crop, variety, expected_yield_quintal, actual_yield_quintal')
     .eq('season_id', seasonId);
 
   const byField = new Map((crops ?? []).map((c) => [c.field_id, c]));
-  return rows.map((f) => ({
-    ...f,
-    crop: byField.get(f.id)?.crop ?? null,
-    variety: byField.get(f.id)?.variety ?? null,
-  })) as FieldWithCrop[];
+  return rows.map((f) => {
+    const fs = byField.get(f.id);
+    return {
+      ...f,
+      crop: fs?.crop ?? null,
+      variety: fs?.variety ?? null,
+      expectedYield: fs?.expected_yield_quintal != null ? Number(fs.expected_yield_quintal) : null,
+      actualYield: fs?.actual_yield_quintal != null ? Number(fs.actual_yield_quintal) : null,
+    };
+  }) as FieldWithCrop[];
 }
 
 export async function getField(id: string) {

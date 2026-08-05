@@ -2,16 +2,29 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
 import {
-  getActivities, getFields, getInventory, getMembership,
+  getActivities, getFields, getInventory, getMembership, getResources,
   getTodayAttendance, getTransactions, getWorkers,
 } from '@/lib/queries';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import {
   activityStatusLabels, activityTypeLabels, formatDate, formatINR, formatNumber,
 } from '@/lib/constants';
-import { StatCard } from '@/components/kit';
 
 export const dynamic = 'force-dynamic';
+
+const statusBadge: Record<string, string> = {
+  planned: 'bg-farm-secondary-fixed text-farm-on-secondary-fixed-variant',
+  in_progress: 'bg-farm-primary/15 text-farm-primary',
+  completed: 'bg-emerald-500/15 text-emerald-800',
+  cancelled: 'bg-farm-error-container/40 text-farm-on-error-container',
+};
+
+const typeIcon: Record<string, string> = {
+  cultivation: 'agriculture', sowing: 'grain', spraying: 'sprinkler',
+  irrigation: 'water_drop', harvesting: 'compost', fertilizing: 'science',
+  weeding: 'yard', repair: 'build', diesel_refill: 'local_gas_station',
+  transport: 'local_shipping', other: 'task',
+};
 
 export default async function DashboardPage() {
   const membership = await getMembership();
@@ -23,7 +36,7 @@ export default async function DashboardPage() {
   }
 
   const orgId = membership.organization.id;
-  const [activities, fields, workers, attendance, items, transactions] =
+  const [activities, fields, workers, attendance, items, transactions, resources] =
     await Promise.all([
       getActivities(orgId, 50),
       getFields(orgId, membership.activeSeason?.id),
@@ -31,6 +44,7 @@ export default async function DashboardPage() {
       getTodayAttendance(orgId),
       getInventory(orgId),
       getTransactions(orgId, membership.activeSeason?.id),
+      getResources(orgId),
     ]);
 
   const today = new Date().toISOString().slice(0, 10);
@@ -40,15 +54,21 @@ export default async function DashboardPage() {
   );
   const todayWork = openWork.filter((a) => !a.planned_for || a.planned_for <= today);
   const overdue = openWork.filter((a) => a.planned_for && a.planned_for < today);
-  const recentlyDone = activities
-    .filter((a) => a.status === 'completed')
-    .slice(0, 5);
+  const doneWork = activities.filter((a) => a.status === 'completed');
+  const recentlyDone = doneWork.slice(0, 6);
 
   const lowStock = items.filter(
     (i) => i.reorder_level != null && i.quantity <= Number(i.reorder_level)
   );
+  const brokenMachines = resources.filter(
+    (r) => r.status === 'broken' || r.status === 'maintenance'
+  );
 
   const totalAcres = fields.reduce((s, f) => s + Number(f.area_acres), 0);
+  const sownAcres = fields
+    .filter((f) => f.crop)
+    .reduce((s, f) => s + Number(f.area_acres), 0);
+  const activeWorkers = workers.filter((w) => w.is_active);
   const present = attendance.filter(
     (a) => a.status === 'present' || a.status === 'half_day'
   ).length;
@@ -56,87 +76,82 @@ export default async function DashboardPage() {
   const spent = transactions
     .filter((t) => t.kind === 'expense')
     .reduce((s, t) => s + Number(t.amount), 0);
+  const earned = transactions
+    .filter((t) => t.kind === 'revenue')
+    .reduce((s, t) => s + Number(t.amount), 0);
 
-  // Things that need a decision today, most urgent first.
+  // Diesel is tracked as a normal stock item; surface it on its own because
+  // it is the line farmers watch most closely.
+  const fuel = items.filter((i) => i.category === 'fuel');
+  const fuelQty = fuel.reduce((s, i) => s + Number(i.quantity), 0);
+  const fuelCap = fuel.reduce((s, i) => s + Number(i.reorder_level ?? 0), 0);
+  const fuelPct = fuelCap > 0 ? Math.min(100, Math.round((fuelQty / (fuelCap * 3)) * 100)) : null;
+
+  const busyMachines = resources.filter((r) => r.status === 'working').length;
+
+  const kpis = [
+    { label: 'Total land', value: formatNumber(totalAcres), unit: 'acres', icon: 'map',
+      footer: membership.farm?.village ? `${membership.farm.village}, ${membership.farm.district ?? ''}` : null,
+      color: 'var(--farm-primary, #00694a)' },
+    { label: 'Sown this season', value: formatNumber(sownAcres), unit: 'acres',
+      progress: totalAcres > 0 ? Math.round((sownAcres / totalAcres) * 100) : 0 },
+    { label: 'Fields', value: String(fields.length), unit: 'mapped', icon: 'grid_view',
+      footer: `${fields.filter((f) => f.status === 'fallow').length} fallow` },
+    { label: 'Workers present', value: String(present), unit: `of ${activeWorkers.length}`, avatars: true },
+    { label: 'Machines', value: String(resources.length), unit: 'total', icon: 'agriculture',
+      footer: `${busyMachines} working now` },
+  ];
+
+  // Yield only makes sense once the farmer has recorded some.
+  const yieldRows = fields.filter((f) => f.expectedYield || f.actualYield);
+  const yieldMax = Math.max(
+    1,
+    ...yieldRows.map((f) => Math.max(f.expectedYield ?? 0, f.actualYield ?? 0))
+  );
+
   const alerts = [
-    ...overdue.map((a) => ({
-      icon: 'schedule',
-      tone: 'danger' as const,
-      text: `${a.title} was due ${formatDate(a.planned_for)}`,
-      href: '/planner',
+    ...overdue.slice(0, 3).map((a) => ({
+      kind: 'alert' as const, icon: 'schedule', iconColor: 'text-farm-error',
+      title: a.title,
+      body: `Was due ${formatDate(a.planned_for)}${a.field ? ` • ${a.field.name}` : ''}`,
+      action: 'Open planner', href: '/planner',
     })),
-    ...lowStock.map((i) => ({
-      icon: 'inventory_2',
-      tone: 'warning' as const,
-      text: `${i.name} is down to ${formatNumber(i.quantity)} ${i.unit}`,
-      href: '/inventory',
+    ...lowStock.slice(0, 3).map((i) => ({
+      kind: 'alert' as const, icon: 'inventory_2', iconColor: 'text-farm-error',
+      title: `${i.name} running low`,
+      body: `${formatNumber(i.quantity)} ${i.unit} left, reorder at ${formatNumber(Number(i.reorder_level))}`,
+      action: 'Add stock', href: '/inventory',
     })),
-  ].slice(0, 6);
+    ...brokenMachines.slice(0, 2).map((r) => ({
+      kind: 'info' as const, icon: 'build', iconColor: 'text-amber-600',
+      title: `${r.name} needs attention`,
+      body: r.status === 'broken' ? 'Marked as broken' : 'In maintenance',
+      action: 'View machines', href: '/resources',
+    })),
+  ];
 
-  const isEmpty =
-    fields.length === 0 && workers.length === 0 && activities.length === 0;
+  const isEmpty = fields.length === 0 && workers.length === 0 && activities.length === 0;
 
-  return (
-    <AppShell membership={membership}>
-      <div className="p-gutter max-w-[1600px] mx-auto w-full">
-        <div className="mb-xl">
-          <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
-            {new Date().toLocaleDateString('en-IN', {
-              weekday: 'long',
-              day: 'numeric',
-              month: 'long',
-            })}
-          </p>
-          <h2 className="text-3xl font-bold text-farm-on-surface tracking-tight">
-            {membership.farm?.name ?? membership.organization.name}
-          </h2>
-          <p className="text-sm text-farm-on-surface-variant mt-1">
-            {membership.activeSeason
-              ? `${membership.activeSeason.name} • ${formatNumber(totalAcres)} acres mapped`
-              : 'No season set — add one in Settings'}
-          </p>
-        </div>
-
-        {isEmpty ? (
-          <div className="bg-white rounded-2xl border border-farm-outline-variant/30 p-8">
+  if (isEmpty) {
+    return (
+      <AppShell membership={membership}>
+        <main className="p-gutter max-w-[1600px] mx-auto w-full">
+          <div className="bg-white rounded-2xl border border-farm-outline-variant/30 p-8 mt-8">
             <h3 className="text-xl font-bold mb-2">Let&apos;s get your farm set up</h3>
             <p className="text-sm text-farm-outline mb-6">
-              Three short steps. You can do them in any order, and change
-              anything later.
+              Three short steps. You can do them in any order, and change anything later.
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               {[
-                {
-                  href: '/fields',
-                  icon: 'map',
-                  title: 'Add your fields',
-                  body: 'Each piece of land, with its area and crop.',
-                },
-                {
-                  href: '/team',
-                  icon: 'groups',
-                  title: 'Add your workers',
-                  body: 'Permanent staff and daily labour.',
-                },
-                {
-                  href: '/planner',
-                  icon: 'assignment',
-                  title: 'Record your work',
-                  body: 'Ploughing, sowing, spraying, irrigation.',
-                },
+                { href: '/fields', icon: 'map', title: 'Add your fields', body: 'Each piece of land, with its area and crop.' },
+                { href: '/team', icon: 'groups', title: 'Add your workers', body: 'Permanent staff and daily labour.' },
+                { href: '/planner', icon: 'assignment', title: 'Record your work', body: 'Ploughing, sowing, spraying, irrigation.' },
               ].map((step, i) => (
-                <Link
-                  key={step.href}
-                  href={step.href}
-                  className="block p-4 rounded-xl border border-farm-outline-variant/40 hover:border-farm-primary hover:shadow-sm transition-all"
-                >
+                <Link key={step.href} href={step.href}
+                  className="block p-4 rounded-xl border border-farm-outline-variant/40 hover:border-farm-primary hover:shadow-sm transition-all">
                   <div className="flex items-center gap-2 mb-2">
-                    <span className="w-6 h-6 rounded-full bg-farm-primary text-white text-xs font-bold flex items-center justify-center">
-                      {i + 1}
-                    </span>
-                    <span className="material-symbols-outlined text-farm-primary">
-                      {step.icon}
-                    </span>
+                    <span className="w-6 h-6 rounded-full bg-farm-primary text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
+                    <span className="material-symbols-outlined text-farm-primary">{step.icon}</span>
                   </div>
                   <p className="font-bold text-sm">{step.title}</p>
                   <p className="text-xs text-farm-outline mt-1">{step.body}</p>
@@ -144,143 +159,409 @@ export default async function DashboardPage() {
               ))}
             </div>
           </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-md mb-xl">
-              <StatCard
-                label="Work today"
-                value={todayWork.length}
-                icon="assignment"
-                tone={overdue.length > 0 ? 'warning' : 'default'}
-                footer={overdue.length > 0 ? `${overdue.length} overdue` : 'On track'}
-              />
-              <StatCard
-                label="Workers here"
-                value={present}
-                unit={`/ ${workers.filter((w) => w.is_active).length}`}
-                icon="groups"
-              />
-              <StatCard
-                label="Fields"
-                value={fields.length}
-                icon="map"
-                footer={`${formatNumber(totalAcres)} acres`}
-              />
-              <StatCard
-                label={membership.activeSeason ? 'Spent this season' : 'Spent'}
-                value={formatINR(spent, true)}
-                icon="payments"
-              />
-            </div>
+        </main>
+      </AppShell>
+    );
+  }
 
-            {alerts.length > 0 && (
-              <div className="mb-xl">
-                <h3 className="text-sm font-bold text-farm-on-surface mb-3">
-                  Needs your attention
-                </h3>
-                <div className="space-y-2">
-                  {alerts.map((alert, i) => (
-                    <Link
-                      key={i}
-                      href={alert.href}
-                      className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${
-                        alert.tone === 'danger'
-                          ? 'bg-red-50 border-red-200 hover:bg-red-100'
-                          : 'bg-amber-50 border-amber-200 hover:bg-amber-100'
-                      }`}
-                    >
-                      <span
-                        className={`material-symbols-outlined ${
-                          alert.tone === 'danger' ? 'text-red-600' : 'text-amber-600'
-                        }`}
-                      >
-                        {alert.icon}
-                      </span>
-                      <span className="text-sm font-medium flex-1">{alert.text}</span>
-                      <span className="material-symbols-outlined text-farm-outline text-[18px]">
-                        chevron_right
-                      </span>
-                    </Link>
+  return (
+    <AppShell membership={membership}>
+      <main className="p-gutter max-w-[1600px] mx-auto min-h-screen w-full">
+        {/* Header */}
+        <div className="flex flex-col md:flex-row justify-between items-end mb-xl animate-slide-up">
+          <div>
+            <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
+              Today at {membership.farm?.name ?? membership.organization.name}
+            </p>
+            <h2 className="text-4xl font-bold text-farm-on-surface tracking-tight">
+              Farm Operations Hub
+            </h2>
+            <p className="text-sm text-farm-on-surface-variant mt-2">
+              {[
+                membership.farm?.village,
+                membership.farm?.district,
+                membership.activeSeason?.name,
+              ].filter(Boolean).join(' • ') || 'Set up your farm in Settings'}
+            </p>
+          </div>
+          <div className="flex gap-sm mt-md md:mt-0">
+            <Link href="/planner"
+              className="flex items-center gap-2 bg-white border border-farm-outline-variant hover:bg-farm-surface-container-low px-lg py-md rounded-lg text-xs font-bold transition-all">
+              <span className="material-symbols-outlined text-[20px]">calendar_today</span>
+              Schedule view
+            </Link>
+            <Link href="/planner"
+              className="flex items-center gap-2 bg-farm-primary text-white hover:bg-farm-primary-container px-lg py-md rounded-lg text-xs font-bold shadow-sm transition-all">
+              <span className="material-symbols-outlined text-[20px]">add</span>
+              New work
+            </Link>
+          </div>
+        </div>
+
+        {/* KPIs */}
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-md mb-xl">
+          {kpis.map((kpi, i) => (
+            <div key={kpi.label}
+              className="bg-white p-lg rounded-xl border border-farm-outline-variant/30 flex flex-col transition-all hover:shadow-md animate-slide-up"
+              style={{ animationDelay: `${i * 60}ms` }}>
+              <span className="text-xs text-farm-outline uppercase tracking-wider mb-sm font-medium">
+                {kpi.label}
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="text-[28px] font-bold text-farm-on-surface">{kpi.value}</span>
+                {kpi.unit && <span className="text-farm-outline text-sm">{kpi.unit}</span>}
+              </div>
+              {kpi.progress !== undefined && (
+                <div className="mt-md w-full bg-farm-surface-container rounded-full h-1.5 overflow-hidden">
+                  <div className="bg-farm-primary h-full transition-all duration-700" style={{ width: `${kpi.progress}%` }} />
+                </div>
+              )}
+              {kpi.footer && (
+                <div className="mt-md text-[12px] flex items-center gap-1 font-bold text-farm-primary">
+                  {kpi.icon && <span className="material-symbols-outlined text-[16px]">{kpi.icon}</span>}
+                  {kpi.footer}
+                </div>
+              )}
+              {kpi.avatars && activeWorkers.length > 0 && (
+                <div className="mt-md flex -space-x-2">
+                  {activeWorkers.slice(0, 3).map((w) => (
+                    <div key={w.id}
+                      className="w-6 h-6 rounded-full border-2 border-white bg-farm-secondary-fixed text-[9px] font-bold text-farm-on-secondary-fixed-variant flex items-center justify-center"
+                      title={w.name}>
+                      {w.name.slice(0, 2).toUpperCase()}
+                    </div>
                   ))}
+                  {activeWorkers.length > 3 && (
+                    <div className="w-6 h-6 rounded-full border-2 border-white bg-farm-primary text-[10px] text-white flex items-center justify-center font-bold">
+                      +{activeWorkers.length - 3}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Bento grid */}
+        <div className="grid grid-cols-12 gap-lg">
+          {/* Planner + activity feed */}
+          <div className="col-span-12 lg:col-span-7 flex flex-col gap-lg">
+            <div className="bg-white rounded-xl border border-farm-outline-variant/30 overflow-hidden">
+              <div className="px-lg py-md border-b border-farm-outline-variant/20 flex justify-between items-center bg-farm-surface-container-low/30">
+                <h3 className="text-xl font-semibold text-farm-on-surface">Planner</h3>
+                <div className="flex gap-md">
+                  <div className="text-right">
+                    <span className="text-xs text-farm-outline uppercase">Pending</span>
+                    <p className="font-bold text-farm-on-surface">{openWork.length} jobs</p>
+                  </div>
+                  <div className="w-px h-8 bg-farm-outline-variant/30" />
+                  <div className="text-right">
+                    <span className="text-xs text-farm-outline uppercase">Done</span>
+                    <p className="font-bold text-farm-primary">{doneWork.length} jobs</p>
+                  </div>
                 </div>
               </div>
-            )}
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-lg">
-              <section className="bg-white rounded-2xl border border-farm-outline-variant/30 p-lg">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-bold">Today&apos;s work</h3>
-                  <Link
-                    href="/planner"
-                    className="text-xs font-bold text-farm-primary hover:underline"
-                  >
-                    See all
-                  </Link>
-                </div>
+              <div className="p-lg">
                 {todayWork.length === 0 ? (
-                  <p className="text-sm text-farm-outline py-6 text-center">
-                    Nothing pending today.
-                  </p>
+                  <p className="text-sm text-farm-outline py-8 text-center">Nothing pending today.</p>
                 ) : (
-                  <ul className="space-y-3">
-                    {todayWork.slice(0, 6).map((a) => (
-                      <li key={a.id} className="flex items-start gap-3">
-                        <span className="material-symbols-outlined text-farm-primary text-[20px] mt-0.5">
-                          {a.status === 'in_progress' ? 'pending' : 'radio_button_unchecked'}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold truncate">{a.title}</p>
-                          <p className="text-xs text-farm-outline">
-                            {activityTypeLabels[a.activity_type]}
-                            {a.field && ` • ${a.field.name}`}
-                            {a.supervisor && ` • ${a.supervisor.name}`}
-                            {' • '}
-                            {activityStatusLabels[a.status]}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="space-y-md">
+                    {todayWork.slice(0, 6).map((a) => {
+                      const late = a.planned_for && a.planned_for < today;
+                      return (
+                        <Link key={a.id} href="/planner"
+                          className="group flex items-center gap-md p-md rounded-lg hover:bg-farm-surface-container-low transition-all">
+                          <div className="w-10 h-10 rounded-lg bg-farm-primary/10 text-farm-primary flex items-center justify-center shrink-0">
+                            <span className="material-symbols-outlined">
+                              {typeIcon[a.activity_type] ?? 'task'}
+                            </span>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-sm font-bold text-farm-on-surface truncate">{a.title}</h4>
+                            <p className="text-[12px] text-farm-outline truncate">
+                              {activityTypeLabels[a.activity_type]}
+                              {a.field && ` • ${a.field.name}`}
+                              {a.supervisor && ` • ${a.supervisor.name}`}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-sm shrink-0">
+                            {late && (
+                              <span className="px-sm py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-farm-error-container/50 text-farm-on-error-container">
+                                Overdue
+                              </span>
+                            )}
+                            <span className={`px-sm py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${statusBadge[a.status]}`}>
+                              {activityStatusLabels[a.status]}
+                            </span>
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
                 )}
-              </section>
-
-              <section className="bg-white rounded-2xl border border-farm-outline-variant/30 p-lg">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-bold">Recently finished</h3>
-                  <Link
-                    href="/reports"
-                    className="text-xs font-bold text-farm-primary hover:underline"
-                  >
-                    Reports
-                  </Link>
-                </div>
-                {recentlyDone.length === 0 ? (
-                  <p className="text-sm text-farm-outline py-6 text-center">
-                    Nothing finished yet.
-                  </p>
-                ) : (
-                  <ul className="space-y-3">
-                    {recentlyDone.map((a) => (
-                      <li key={a.id} className="flex items-start gap-3">
-                        <span className="material-symbols-outlined text-emerald-600 text-[20px] mt-0.5">
-                          check_circle
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold truncate">{a.title}</p>
-                          <p className="text-xs text-farm-outline">
-                            {a.field ? `${a.field.name} • ` : ''}
-                            {formatDate(a.completed_at)}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+                <Link href="/planner"
+                  className="block w-full mt-lg py-md text-center text-farm-primary text-xs font-bold border-t border-farm-outline-variant/10 hover:text-farm-primary-container transition-colors">
+                  View all operations
+                </Link>
+              </div>
             </div>
-          </>
-        )}
-      </div>
+
+            <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
+              <h3 className="text-xs text-farm-outline uppercase tracking-wider mb-lg font-medium">
+                Recent operational updates
+              </h3>
+              {recentlyDone.length === 0 ? (
+                <p className="text-sm text-farm-outline py-4">Nothing finished yet.</p>
+              ) : (
+                <div className="space-y-lg relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-farm-outline-variant/30">
+                  {recentlyDone.map((a) => (
+                    <div key={a.id} className="relative pl-lg">
+                      <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-white border-2 border-farm-primary flex items-center justify-center">
+                        <div className="w-2 h-2 rounded-full bg-farm-primary" />
+                      </div>
+                      <p className="text-sm text-farm-on-surface">
+                        {activityTypeLabels[a.activity_type]} finished
+                        {a.field && ' at '}
+                        {a.field && <strong>{a.field.name}</strong>}
+                        {' — '}
+                        <strong>{a.title}</strong>
+                      </p>
+                      <span className="text-[11px] text-farm-outline">
+                        {formatDate(a.completed_at)}
+                        {a.supervisor && ` • ${a.supervisor.name}`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Season card + alerts + quick actions */}
+          <div className="col-span-12 lg:col-span-5 flex flex-col gap-lg">
+            <div className="bg-gradient-to-br from-farm-primary to-farm-primary-container p-lg rounded-xl text-white shadow-lg overflow-hidden relative">
+              <div className="absolute -right-4 -top-4 w-32 h-32 bg-white/10 rounded-full blur-3xl" />
+              <div className="flex justify-between items-start relative z-10">
+                <div>
+                  <p className="text-xs font-bold opacity-80 uppercase tracking-widest">
+                    Current season
+                  </p>
+                  <h4 className="text-[32px] font-bold leading-tight mt-xs">
+                    {membership.activeSeason?.name ?? 'No season set'}
+                  </h4>
+                  <p className="text-sm opacity-90">
+                    {formatNumber(sownAcres)} of {formatNumber(totalAcres)} acres sown
+                  </p>
+                </div>
+                <span className="material-symbols-outlined text-[64px] opacity-20" style={{ fontVariationSettings: "'FILL' 1" }}>
+                  potted_plant
+                </span>
+              </div>
+              <div className="mt-lg p-md bg-white/10 rounded-lg backdrop-blur-sm border border-white/10 flex items-center gap-md">
+                <span className="material-symbols-outlined text-white">payments</span>
+                <div>
+                  <p className="text-xs font-bold">
+                    {formatINR(spent, true)} spent
+                    {earned > 0 && ` • ${formatINR(earned, true)} earned`}
+                  </p>
+                  <p className="text-[12px] opacity-80">
+                    {earned > 0
+                      ? `Net ${formatINR(earned - spent, true)} this season`
+                      : 'No income recorded yet this season'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
+              <h3 className="text-xs text-farm-outline uppercase tracking-wider mb-lg font-medium">
+                Critical status alerts
+              </h3>
+              <div className="space-y-md">
+                {alerts.length === 0 && (
+                  <div className="p-md rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-md">
+                    <span className="material-symbols-outlined text-emerald-600 mt-0.5">check_circle</span>
+                    <div>
+                      <h4 className="text-xs font-bold text-emerald-900">All clear</h4>
+                      <p className="text-[12px] text-emerald-800/70">
+                        Nothing overdue, no stock running low.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {alerts.map((alert, i) => (
+                  <Link key={i} href={alert.href}
+                    className={`p-md rounded-lg flex items-start gap-md transition-colors ${
+                      alert.kind === 'alert'
+                        ? 'bg-farm-error-container/40 border border-farm-error/10 hover:bg-farm-error-container/60'
+                        : 'bg-farm-surface-container-low border border-farm-outline-variant/20 hover:bg-farm-surface-container'
+                    }`}>
+                    <span className={`material-symbols-outlined ${alert.iconColor} mt-0.5`}>{alert.icon}</span>
+                    <div className="flex-1 min-w-0">
+                      <h4 className={`text-xs font-bold ${alert.kind === 'alert' ? 'text-farm-on-error-container' : 'text-farm-on-surface'}`}>
+                        {alert.title}
+                      </h4>
+                      <p className={`text-[12px] ${alert.kind === 'alert' ? 'text-farm-on-error-container/70' : 'text-farm-outline'}`}>
+                        {alert.body}
+                      </p>
+                      <span className="mt-sm inline-block text-[11px] font-bold uppercase text-farm-primary">
+                        {alert.action}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+
+                <div className="grid grid-cols-2 gap-md pt-sm">
+                  <div className="p-md bg-farm-surface-container rounded-lg">
+                    <p className="text-[10px] text-farm-outline uppercase font-bold mb-xs">Diesel in stock</p>
+                    <div className="flex items-end gap-1">
+                      <span className="text-xl font-bold">
+                        {fuel.length ? formatNumber(fuelQty) : '—'}
+                      </span>
+                      <span className="text-[10px] text-farm-outline mb-1">
+                        {fuel.length ? fuel[0].unit : 'not tracked'}
+                      </span>
+                    </div>
+                    {fuelPct !== null && (
+                      <div className="mt-sm h-1 bg-white/50 rounded-full overflow-hidden">
+                        <div className="bg-farm-secondary h-full" style={{ width: `${fuelPct}%` }} />
+                      </div>
+                    )}
+                  </div>
+                  <div className="p-md bg-farm-surface-container rounded-lg">
+                    <p className="text-[10px] text-farm-outline uppercase font-bold mb-xs">Machines free</p>
+                    <div className="flex items-end gap-1">
+                      <span className="text-xl font-bold">
+                        {resources.filter((r) => r.status === 'available').length} / {resources.length}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-farm-primary font-bold mt-sm">
+                      {busyMachines} in operation
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-sm">
+              {[
+                { icon: 'assignment_add', label: 'New work', href: '/planner' },
+                { icon: 'inventory_2', label: 'Add stock', href: '/inventory' },
+                { icon: 'person_add', label: 'Attendance', href: '/team' },
+              ].map((action) => (
+                <Link key={action.label} href={action.href}
+                  className="flex flex-col items-center justify-center gap-sm aspect-square bg-white border border-farm-outline-variant/30 rounded-xl hover:border-farm-primary hover:text-farm-primary transition-all active:scale-95">
+                  <span className="material-symbols-outlined text-[24px]">{action.icon}</span>
+                  <span className="text-[11px] font-bold">{action.label}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+
+          {/* Yield: expected vs actual, per field */}
+          <div className="col-span-12 lg:col-span-8 bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
+            <div className="flex justify-between items-center mb-xl">
+              <div>
+                <h3 className="text-xl font-semibold text-farm-on-surface">Yield performance</h3>
+                <p className="text-sm text-farm-outline">
+                  Expected against actual, in quintals, per field
+                </p>
+              </div>
+              <div className="flex gap-md items-center">
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-farm-primary" />
+                  <span className="text-[12px] font-bold">Actual</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-farm-tertiary/40" />
+                  <span className="text-[12px] font-bold">Expected</span>
+                </div>
+              </div>
+            </div>
+
+            {yieldRows.length === 0 ? (
+              <div className="h-64 flex flex-col items-center justify-center text-center">
+                <span className="material-symbols-outlined text-[40px] text-farm-outline-variant mb-2">bar_chart</span>
+                <p className="text-sm text-farm-outline max-w-xs">
+                  Record expected and actual yield against a field for this season
+                  and it will show up here.
+                </p>
+                <Link href="/fields" className="mt-3 text-xs font-bold text-farm-primary hover:underline">
+                  Go to fields
+                </Link>
+              </div>
+            ) : (
+              <div className="h-64 flex items-end justify-between gap-4 px-2">
+                {yieldRows.slice(0, 8).map((f) => {
+                  const actualH = ((f.actualYield ?? 0) / yieldMax) * 100;
+                  const expectedH = ((f.expectedYield ?? 0) / yieldMax) * 100;
+                  return (
+                    <div key={f.id} className="flex-1 flex flex-col items-center gap-2 group">
+                      <div className="relative w-full flex items-end justify-center gap-1 h-full">
+                        <div className="w-4 bg-farm-tertiary/20 rounded-t transition-all"
+                          style={{ height: `${expectedH}%` }}
+                          title={`Expected ${formatNumber(f.expectedYield ?? 0)} qtl`} />
+                        <div className="w-4 bg-farm-primary rounded-t transition-all duration-500 group-hover:brightness-110"
+                          style={{ height: `${actualH}%` }}
+                          title={`Actual ${formatNumber(f.actualYield ?? 0)} qtl`} />
+                      </div>
+                      <span className="text-[11px] text-farm-outline font-bold truncate max-w-full">
+                        {f.name}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Fields at a glance */}
+          <div className="col-span-12 lg:col-span-4 flex flex-col gap-md">
+            <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg h-full flex flex-col">
+              <div className="flex items-center justify-between mb-lg">
+                <h3 className="text-xs text-farm-outline uppercase tracking-wider font-medium">
+                  Fields at a glance
+                </h3>
+                <Link href="/fields" className="text-[11px] font-bold text-farm-primary hover:underline">
+                  See all
+                </Link>
+              </div>
+              <div className="space-y-2 flex-1">
+                {fields.slice(0, 6).map((f) => (
+                  <Link key={f.id} href={`/fields/${f.id}`}
+                    className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-farm-surface-container-low transition-colors">
+                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                      f.status === 'fallow'
+                        ? 'bg-farm-surface-container text-farm-outline'
+                        : 'bg-farm-primary/10 text-farm-primary'
+                    }`}>
+                      <span className="material-symbols-outlined text-[20px]">
+                        {f.status === 'fallow' ? 'crop_square' : 'potted_plant'}
+                      </span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-farm-on-surface truncate">{f.name}</p>
+                      <p className="text-[11px] text-farm-outline truncate">
+                        {formatNumber(Number(f.area_acres))} acres
+                        {f.crop ? ` • ${f.crop}` : ' • nothing sown'}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+                {fields.length === 0 && (
+                  <p className="text-sm text-farm-outline py-4 text-center">No fields yet.</p>
+                )}
+              </div>
+              {fields.length > 6 && (
+                <p className="mt-md text-[12px] text-farm-outline font-bold text-center">
+                  +{fields.length - 6} more fields
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
     </AppShell>
   );
 }
