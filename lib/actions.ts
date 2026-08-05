@@ -6,7 +6,7 @@ import { getMembership } from '@/lib/queries';
 import type {
   ActivityStatus, ActivityType, AttendanceStatus, FieldStatus, InventoryCategory,
   MemberRole, PriorityLevel, ResourceCategory, ResourceStatus, SeasonType,
-  TransactionKind, WorkerType,
+  TransactionKind, WarehouseKind, WorkerType,
 } from '@/lib/types';
 
 /*
@@ -445,7 +445,7 @@ export async function saveInventoryItemAction(input: {
   category: InventoryCategory;
   unit: string;
   reorderLevel?: number | null;
-  storageLocation?: string;
+  warehouseId?: string | null;
 }): Promise<ActionResult> {
   try {
     const { organization, farm } = await requireWriteAccess();
@@ -459,7 +459,7 @@ export async function saveInventoryItemAction(input: {
       category: input.category,
       unit: input.unit?.trim() || 'kg',
       reorder_level: input.reorderLevel ?? null,
-      storage_location: input.storageLocation?.trim() || null,
+      warehouse_id: input.warehouseId || null,
     };
 
     const { error } = input.id
@@ -765,6 +765,120 @@ export async function removeMemberAction(memberId: string): Promise<ActionResult
       .eq('id', memberId);
     if (error) return fail(error);
     refresh('/settings');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ── Storage: warehouses and bins ────────────────────────────
+
+export async function saveWarehouseAction(input: {
+  id?: string;
+  name: string;
+  kind: WarehouseKind;
+  capacity?: number | null;
+  capacityUnit?: string;
+  location?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization, farm } = await requireWriteAccess(['owner', 'manager']);
+    if (!input.name?.trim()) return fail('Give the store a name.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      farm_id: farm?.id ?? null,
+      name: input.name.trim(),
+      kind: input.kind,
+      capacity: input.capacity ?? null,
+      capacity_unit: input.capacityUnit?.trim() || 'quintal',
+      location: input.location?.trim() || null,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('warehouses').update(payload).eq('id', input.id)
+      : await supabase.from('warehouses').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/inventory');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteWarehouseAction(id: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess(['owner', 'manager']);
+    const supabase = createSupabaseActionClient();
+
+    // The default store is where unassigned stock lands; removing it would
+    // leave new items with nowhere to go.
+    const { data: w } = await supabase
+      .from('warehouses').select('is_default').eq('id', id).maybeSingle();
+    if (w?.is_default) return fail('This is your main store, so it cannot be removed.');
+
+    const { error } = await supabase.from('warehouses').delete().eq('id', id);
+    if (error) return fail(error);
+
+    refresh('/inventory');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function saveBinAction(input: {
+  id?: string;
+  warehouseId: string;
+  code: string;
+  itemId?: string | null;
+  crop?: string;
+  quantity?: number;
+  capacity?: number | null;
+  unit?: string;
+  moisturePct?: number | null;
+  notes?: string;
+}): Promise<ActionResult> {
+  try {
+    const { organization } = await requireWriteAccess();
+    if (!input.code?.trim()) return fail('Give the bin a number or name.');
+    if (!input.warehouseId) return fail('Pick which store this bin is in.');
+
+    const supabase = createSupabaseActionClient();
+    const payload = {
+      organization_id: organization.id,
+      warehouse_id: input.warehouseId,
+      code: input.code.trim(),
+      item_id: input.itemId || null,
+      crop: input.crop?.trim() || null,
+      quantity: input.quantity ?? 0,
+      capacity: input.capacity ?? null,
+      unit: input.unit?.trim() || 'quintal',
+      moisture_pct: input.moisturePct ?? null,
+      notes: input.notes?.trim() || null,
+    };
+
+    const { error } = input.id
+      ? await supabase.from('storage_bins').update(payload).eq('id', input.id)
+      : await supabase.from('storage_bins').insert(payload);
+    if (error) return fail(error);
+
+    refresh('/inventory');
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function deleteBinAction(id: string): Promise<ActionResult> {
+  try {
+    await requireWriteAccess();
+    const supabase = createSupabaseActionClient();
+    const { error } = await supabase.from('storage_bins').delete().eq('id', id);
+    if (error) return fail(error);
+    refresh('/inventory');
     return { ok: true };
   } catch (e) {
     return fail(e);

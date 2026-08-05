@@ -144,6 +144,7 @@ export type InventoryItem = {
   unit: string;
   reorder_level: number | null;
   storage_location: string | null;
+  warehouse_id: string | null;
 };
 
 export type InventoryMovement = {
@@ -186,6 +187,41 @@ export type ActivityWithRefs = Activity & {
   supervisor: Pick<Worker, 'id' | 'name'> | null;
   /** Machinery assigned to this job — drives the timeline's per-machine rows. */
   resources: Pick<Resource, 'id' | 'name' | 'category'>[];
+};
+
+export type WarehouseKind = 'godown' | 'silo' | 'tank' | 'open_yard' | 'cold_store';
+
+export type Warehouse = {
+  id: string;
+  organization_id: string;
+  farm_id: string | null;
+  name: string;
+  kind: WarehouseKind;
+  capacity: number | null;
+  capacity_unit: string;
+  location: string | null;
+  is_default: boolean;
+};
+
+export type StorageBin = {
+  id: string;
+  organization_id: string;
+  warehouse_id: string;
+  code: string;
+  item_id: string | null;
+  crop: string | null;
+  quantity: number;
+  capacity: number | null;
+  unit: string;
+  moisture_pct: number | null;
+  notes: string | null;
+  updated_at: string;
+};
+
+export type WarehouseWithBins = Warehouse & {
+  bins: StorageBin[];
+  /** Sum of bin quantities, for the fill gauge. */
+  stored: number;
 };
 
 export type InventoryItemWithBalance = InventoryItem & {

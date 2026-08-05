@@ -4,7 +4,8 @@ import { createSupabaseServerClient } from '@/lib/supabase-server';
 import type {
   Activity, ActivityWithRefs, Attendance, Budget, Farm, Field, FieldWithCrop,
   InventoryItemWithBalance, InventoryMovement, Membership, MemberRole,
-  Organization, Resource, Season, Transaction, Worker,
+  Organization, Resource, Season, StorageBin, Transaction, Warehouse,
+  WarehouseWithBins, Worker,
 } from '@/lib/types';
 
 /*
@@ -285,6 +286,37 @@ export async function getOrgMembers(orgId: string) {
       ...(rest as { id: string; role: MemberRole; user_id: string; created_at: string }),
       full_name: p?.full_name || 'Unnamed',
       phone: p?.phone ?? null,
+    };
+  });
+}
+
+/**
+ * Warehouses with their bins nested. A farm with one shed gets a single
+ * default row here; the UI uses that to decide whether to show storage at all.
+ */
+export async function getWarehouses(orgId: string): Promise<WarehouseWithBins[]> {
+  const supabase = createSupabaseServerClient();
+
+  const [{ data: houses }, { data: bins }] = await Promise.all([
+    supabase.from('warehouses').select('*').eq('organization_id', orgId)
+      .order('is_default', { ascending: false }).order('name'),
+    supabase.from('storage_bins').select('*').eq('organization_id', orgId).order('code'),
+  ]);
+
+  const byWarehouse = new Map<string, StorageBin[]>();
+  for (const b of (bins ?? []) as StorageBin[]) {
+    const list = byWarehouse.get(b.warehouse_id) ?? [];
+    list.push({ ...b, quantity: Number(b.quantity) });
+    byWarehouse.set(b.warehouse_id, list);
+  }
+
+  return ((houses ?? []) as Warehouse[]).map((w) => {
+    const list = byWarehouse.get(w.id) ?? [];
+    return {
+      ...w,
+      capacity: w.capacity != null ? Number(w.capacity) : null,
+      bins: list,
+      stored: list.reduce((s, b) => s + Number(b.quantity), 0),
     };
   });
 }
