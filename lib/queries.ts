@@ -4,6 +4,8 @@ import { createSupabaseServerClient } from '@/lib/supabase-server';
 import type {
   Activity, ActivityWithRefs, Attendance, Budget, Farm, Field, FieldWithCrop,
   InventoryItemWithBalance, InventoryMovement, Membership, MemberRole,
+  ActivityTemplate, Attachment, AttachmentEntity, AuditEntry, Crop, FuelLog,
+  FuelLogWithRefs, MachineFuelStats,
   Organization, Resource, Season, StorageBin, Transaction, Warehouse,
   WarehouseWithBins, Worker,
 } from '@/lib/types';
@@ -334,4 +336,146 @@ export async function getWarehouses(orgId: string): Promise<WarehouseWithBins[]>
       stored: list.reduce((s, b) => s + Number(b.quantity), 0),
     };
   });
+}
+
+// ── Schema v1.1 reads ───────────────────────────────────────
+
+export async function getCrops(orgId: string) {
+  const supabase = createSupabaseServerClient();
+  const { data } = await supabase
+    .from('crop_master')
+    .select('*')
+    .eq('organization_id', orgId)
+    .eq('is_active', true)
+    .order('name');
+  return (data ?? []) as Crop[];
+}
+
+export async function getTemplates(orgId: string) {
+  const supabase = createSupabaseServerClient();
+  const { data } = await supabase
+    .from('activity_templates')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('times_used', { ascending: false })
+    .order('name');
+  return (data ?? []) as ActivityTemplate[];
+}
+
+export async function getAttachments(
+  orgId: string,
+  entityType?: AttachmentEntity,
+  entityId?: string
+) {
+  const supabase = createSupabaseServerClient();
+  let q = supabase
+    .from('attachments')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('created_at', { ascending: false });
+
+  if (entityType) q = q.eq('entity_type', entityType);
+  if (entityId) q = q.eq('entity_id', entityId);
+
+  const { data } = await q;
+  return (data ?? []) as Attachment[];
+}
+
+export async function getFuelLogs(orgId: string, limit = 200) {
+  const supabase = createSupabaseServerClient();
+  const { data } = await supabase
+    .from('fuel_logs')
+    .select('*, resource:resources(name), worker:workers(name)')
+    .eq('organization_id', orgId)
+    .order('filled_on', { ascending: false })
+    .limit(limit);
+
+  return (data ?? []).map((row) => {
+    const { resource, worker, ...rest } = row as Record<string, unknown>;
+    const r = (Array.isArray(resource) ? resource[0] : resource) as { name: string } | null;
+    const w = (Array.isArray(worker) ? worker[0] : worker) as { name: string } | null;
+    return {
+      ...(rest as FuelLog),
+      litres: Number((rest as FuelLog).litres),
+      resource_name: r?.name ?? 'Unknown',
+      worker_name: w?.name ?? null,
+    };
+  }) as FuelLogWithRefs[];
+}
+
+/**
+ * Efficiency per machine. Litres per hour and km per litre need two readings
+ * to mean anything, so they stay null until the second fill-up — a made-up
+ * figure from one data point is worse than no figure.
+ */
+export function fuelStats(logs: FuelLogWithRefs[]): Map<string, MachineFuelStats> {
+  const byMachine = new Map<string, FuelLogWithRefs[]>();
+  for (const l of logs) {
+    const list = byMachine.get(l.resource_id) ?? [];
+    list.push(l);
+    byMachine.set(l.resource_id, list);
+  }
+
+  const out = new Map<string, MachineFuelStats>();
+  for (const [resourceId, rows] of byMachine) {
+    // Oldest first so meter readings increase across the window.
+    const asc = [...rows].sort((a, b) => a.filled_on.localeCompare(b.filled_on));
+    const litres = asc.reduce((s, r) => s + Number(r.litres), 0);
+    const cost = asc.reduce(
+      (s, r) => s + Number(r.litres) * Number(r.rate_per_litre ?? 0), 0
+    );
+
+    const hourRows = asc.filter((r) => r.hour_meter != null);
+    const odoRows = asc.filter((r) => r.odometer_km != null);
+
+    // Fuel burned between the first and last reading — exclude the first
+    // fill, which filled the tank before any of the measured running.
+    const burnedAfterFirst = (rows: FuelLogWithRefs[]) =>
+      rows.slice(1).reduce((s, r) => s + Number(r.litres), 0);
+
+    const hoursRun = hourRows.length > 1
+      ? Number(hourRows[hourRows.length - 1].hour_meter) - Number(hourRows[0].hour_meter)
+      : 0;
+    const kmRun = odoRows.length > 1
+      ? Number(odoRows[odoRows.length - 1].odometer_km) - Number(odoRows[0].odometer_km)
+      : 0;
+
+    const hourLitres = burnedAfterFirst(hourRows);
+    const odoLitres = burnedAfterFirst(odoRows);
+
+    out.set(resourceId, {
+      resourceId,
+      litres,
+      cost,
+      fills: asc.length,
+      litresPerHour: hoursRun > 0 && hourLitres > 0 ? hourLitres / hoursRun : null,
+      kmPerLitre: kmRun > 0 && odoLitres > 0 ? kmRun / odoLitres : null,
+      lastFilledOn: asc[asc.length - 1]?.filled_on ?? null,
+    });
+  }
+  return out;
+}
+
+/** Owner and manager only — RLS enforces it, this just shapes the rows. */
+export async function getAuditLog(orgId: string, limit = 100) {
+  const supabase = createSupabaseServerClient();
+  const { data } = await supabase
+    .from('audit_logs')
+    .select('*')
+    .eq('organization_id', orgId)
+    .order('changed_at', { ascending: false })
+    .limit(limit);
+
+  const rows = (data ?? []) as AuditEntry[];
+  const userIds = [...new Set(rows.map((r) => r.changed_by).filter(Boolean))] as string[];
+  if (userIds.length === 0) return rows.map((r) => ({ ...r, actor_name: null }));
+
+  const { data: people } = await supabase
+    .from('profiles').select('id, full_name').in('id', userIds);
+  const names = new Map((people ?? []).map((p) => [p.id, p.full_name]));
+
+  return rows.map((r) => ({
+    ...r,
+    actor_name: r.changed_by ? names.get(r.changed_by) ?? null : null,
+  }));
 }

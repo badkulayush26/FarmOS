@@ -42,6 +42,8 @@ export type Farm = {
   state: string | null;
   country: string;
   total_acres: number;
+  latitude: number | null;
+  longitude: number | null;
 };
 
 export type Season = {
@@ -133,6 +135,11 @@ export type Activity = {
   supervisor_worker_id: string | null;
   notes: string | null;
   created_at: string;
+  checklist: ChecklistEntry[];
+  template_id: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  location_accuracy: number | null;
 };
 
 export type InventoryItem = {
@@ -243,4 +250,123 @@ export type Membership = {
   role: MemberRole;
   farm: Farm | null;
   activeSeason: Season | null;
+};
+
+// ── Schema v1.1 ─────────────────────────────────────────────
+
+export type Crop = {
+  id: string;
+  organization_id: string;
+  name: string;
+  local_name: string | null;
+  season_type: SeasonType | null;
+  typical_duration_days: number | null;
+  typical_yield_per_acre: number | null;
+  is_active: boolean;
+};
+
+export type TemplateItem = { item_id: string; quantity: number };
+
+export type ActivityTemplate = {
+  id: string;
+  organization_id: string;
+  name: string;
+  activity_type: ActivityType;
+  title_pattern: string | null;
+  default_start_time: string | null;
+  default_end_time: string | null;
+  default_priority: PriorityLevel;
+  notes: string | null;
+  default_resource_ids: string[];
+  default_worker_ids: string[];
+  default_items: TemplateItem[];
+  checklist: string[];
+  times_used: number;
+};
+
+export type ChecklistEntry = { label: string; done: boolean };
+
+export type AttachmentKind = 'photo' | 'document' | 'other';
+
+export type AttachmentEntity =
+  | 'activity' | 'field' | 'resource' | 'worker' | 'farm'
+  | 'inventory_item' | 'transaction';
+
+export type Attachment = {
+  id: string;
+  organization_id: string;
+  entity_type: AttachmentEntity;
+  entity_id: string;
+  kind: AttachmentKind;
+  storage_path: string;
+  file_name: string;
+  mime_type: string | null;
+  size_bytes: number | null;
+  caption: string | null;
+  doc_label: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+};
+
+export type FuelLog = {
+  id: string;
+  organization_id: string;
+  resource_id: string;
+  activity_id: string | null;
+  item_id: string | null;
+  filled_on: string;
+  litres: number;
+  rate_per_litre: number | null;
+  hour_meter: number | null;
+  odometer_km: number | null;
+  filled_by_worker_id: string | null;
+  notes: string | null;
+};
+
+export type FuelLogWithRefs = FuelLog & {
+  resource_name: string;
+  worker_name: string | null;
+};
+
+/** Per-machine fuel picture, worked out from consecutive fill-ups. */
+export type MachineFuelStats = {
+  resourceId: string;
+  litres: number;
+  cost: number;
+  fills: number;
+  /** Litres per engine hour, null until two readings exist. */
+  litresPerHour: number | null;
+  /** Kilometres per litre, null until two odometer readings exist. */
+  kmPerLitre: number | null;
+  lastFilledOn: string | null;
+};
+
+export type AuditEntry = {
+  id: number;
+  table_name: string;
+  record_id: string | null;
+  action: 'INSERT' | 'UPDATE' | 'DELETE';
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  changed_by: string | null;
+  changed_at: string;
+  actor_name: string | null;
+};
+
+export type DailyForecast = {
+  date: string;
+  minC: number;
+  maxC: number;
+  rainMm: number;
+  rainChance: number;
+  windKph: number;
+  code: number;
+};
+
+export type Weather = {
+  updatedAt: string;
+  current: { tempC: number; windKph: number; humidity: number; code: number } | null;
+  days: DailyForecast[];
+  /** Spray guidance for today, derived from rain and wind. */
+  spray: { ok: boolean; reason: string };
 };
