@@ -24,6 +24,27 @@ type MemberRow = {
   phone: string | null;
 };
 
+/*
+  Mirrors the role checks the server actions and RLS policies actually
+  enforce, so what a farmer reads here is what will happen. If a policy
+  changes, this list has to change with it.
+*/
+const permissionMatrix: { label: string; roles: MemberRole[] }[] = [
+  { label: 'See the farm, fields and work', roles: ['owner', 'manager', 'supervisor', 'worker', 'viewer'] },
+  { label: 'Add and update work', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Mark attendance and pay', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Add stock and record what was used', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Update bin readings', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Add and edit fields', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Record money in and out', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Set budgets', roles: ['owner', 'manager'] },
+  { label: 'Add stores and warehouses', roles: ['owner', 'manager'] },
+  { label: 'Delete fields, machines and work', roles: ['owner', 'manager'] },
+  { label: 'Change farm details', roles: ['owner', 'manager'] },
+  { label: 'Add people and change their role', roles: ['owner'] },
+  { label: 'Remove people from the farm', roles: ['owner'] },
+];
+
 export function SettingsClient({
   membership,
   members,
@@ -57,6 +78,16 @@ export function SettingsClient({
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState<MemberRole>('supervisor');
   const [confirmRemove, setConfirmRemove] = useState<MemberRow | null>(null);
+
+  const [previewRole, setPreviewRole] = useState<MemberRole>(membership.role);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState<MemberRole | 'all'>('all');
+
+  const visibleMembers = members.filter((m) => {
+    if (roleFilter !== 'all' && m.role !== roleFilter) return false;
+    const q = memberSearch.trim().toLowerCase();
+    return !q || m.full_name.toLowerCase().includes(q);
+  });
 
   function saveFarm(e: React.FormEvent) {
     e.preventDefault();
@@ -216,16 +247,67 @@ export function SettingsClient({
 
       {tab === 'people' && (
         <div className="space-y-4">
-          <div className="bg-farm-surface-container-low rounded-xl p-4 text-sm">
-            <p className="font-bold mb-2">What each role can do</p>
-            <dl className="space-y-1 text-xs">
-              {(Object.keys(roleLabels) as MemberRole[]).map((r) => (
-                <div key={r} className="flex gap-2">
-                  <dt className="font-bold w-20 shrink-0">{roleLabels[r]}</dt>
-                  <dd className="text-farm-outline">{roleDescriptions[r]}</dd>
-                </div>
-              ))}
-            </dl>
+          {/* Pick a role to see exactly what it unlocks, before handing it out. */}
+          <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+            <div className="lg:col-span-2 bg-white rounded-2xl border border-farm-outline-variant/30 p-4">
+              <h3 className="text-xs font-bold text-farm-outline uppercase tracking-wider mb-3">
+                Roles
+              </h3>
+              <div className="space-y-1">
+                {(Object.keys(roleLabels) as MemberRole[]).map((r) => {
+                  const count = members.filter((m) => m.role === r).length;
+                  const active = r === previewRole;
+                  return (
+                    <button
+                      key={r}
+                      onClick={() => setPreviewRole(r)}
+                      className={`w-full text-left px-3 py-2.5 rounded-lg transition-colors flex items-center justify-between gap-2 ${
+                        active
+                          ? 'bg-farm-primary/10 border border-farm-primary/40'
+                          : 'hover:bg-farm-surface-container-low border border-transparent'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className={`text-sm font-bold ${active ? 'text-farm-primary' : 'text-farm-on-surface'}`}>
+                          {roleLabels[r]}
+                        </p>
+                        <p className="text-[11px] text-farm-outline truncate">
+                          {roleDescriptions[r]}
+                        </p>
+                      </div>
+                      <span className="text-[11px] font-mono font-bold text-farm-outline shrink-0">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="lg:col-span-3 bg-farm-on-background rounded-2xl p-4 text-white">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-farm-primary-fixed-dim mb-3">
+                What a {roleLabels[previewRole].toLowerCase()} can do
+              </h3>
+              <div className="space-y-1.5">
+                {permissionMatrix.map((p) => {
+                  const allowed = p.roles.includes(previewRole);
+                  return (
+                    <div key={p.label} className="flex items-center gap-2.5 text-sm">
+                      <span
+                        className={`material-symbols-outlined text-[18px] shrink-0 ${
+                          allowed ? 'text-farm-primary-fixed-dim' : 'text-white/25'
+                        }`}
+                      >
+                        {allowed ? 'check_circle' : 'cancel'}
+                      </span>
+                      <span className={allowed ? 'text-white' : 'text-white/40 line-through'}>
+                        {p.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {canManage && (
@@ -240,8 +322,37 @@ export function SettingsClient({
             </div>
           )}
 
+          <div className="flex flex-col sm:flex-row gap-2">
+            <div className="relative flex-1">
+              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-farm-outline">
+                search
+              </span>
+              <input
+                value={memberSearch}
+                onChange={(e) => setMemberSearch(e.target.value)}
+                placeholder="Search people…"
+                className="w-full bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 pl-9 pr-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm"
+              />
+            </div>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value as MemberRole | 'all')}
+              className="bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 px-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm"
+            >
+              <option value="all">All roles</option>
+              {(Object.keys(roleLabels) as MemberRole[]).map((r) => (
+                <option key={r} value={r}>{roleLabels[r]}</option>
+              ))}
+            </select>
+          </div>
+
           <div className="bg-white rounded-2xl border border-farm-outline-variant/30 divide-y divide-farm-outline-variant/20">
-            {members.map((member) => (
+            {visibleMembers.length === 0 && (
+              <p className="p-lg text-sm text-farm-outline text-center">
+                Nobody matches that.
+              </p>
+            )}
+            {visibleMembers.map((member) => (
               <div key={member.id} className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-full bg-farm-primary/10 text-farm-primary flex items-center justify-center font-bold text-sm shrink-0">

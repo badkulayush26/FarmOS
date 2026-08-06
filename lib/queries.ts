@@ -142,6 +142,21 @@ export async function getTodayAttendance(orgId: string) {
   return (data ?? []) as Attendance[];
 }
 
+/** Attendance over a window, for the weekly trend and payment history. */
+export async function getAttendanceRange(orgId: string, days = 30) {
+  const supabase = createSupabaseServerClient();
+  const from = new Date();
+  from.setDate(from.getDate() - days);
+
+  const { data } = await supabase
+    .from('attendance')
+    .select('*')
+    .eq('organization_id', orgId)
+    .gte('work_date', from.toISOString().slice(0, 10))
+    .order('work_date', { ascending: false });
+  return (data ?? []) as Attendance[];
+}
+
 export async function getResources(orgId: string) {
   const supabase = createSupabaseServerClient();
   const { data } = await supabase
