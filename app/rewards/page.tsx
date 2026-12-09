@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { signOutAction } from '@/lib/auth-actions';
 import { getMembership } from '@/lib/queries';
+import { requireReleaseFeature } from '@/lib/release-features';
 import { awardPoints, createCampaign, enrollParticipant, prepareRedemption, resolveRedemption } from '@/lib/rewards-actions';
 import { getRewardsCampaigns, getRewardsCampaign, type Redemption } from '@/lib/rewards';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
@@ -121,6 +122,7 @@ function pageNumber(value?: string | string[]) {
 }
 
 export default async function RewardsPage({ searchParams: routeSearchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await requireReleaseFeature('rewards');
   const searchParams = await routeSearchParams;
   const supabase = await createSupabaseServerClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -211,10 +213,10 @@ export default async function RewardsPage({ searchParams: routeSearchParams }: {
         {pagination(campaign.id, pointPage, 'points', requestPage, workspace.points.length > 50)}
       </Panel></div>
       {admin && <Panel title="Campaign participants">
-        <p className="mb-4 text-sm text-slate-700">Enroll an existing FarmOS account by its verified email. Participants can open Rewards after signing in.</p>
+        <p className="mb-4 text-sm text-slate-700">Enroll an existing FarmOS account by its verified email or phone number, including the country code. Participants can open Rewards after signing in.</p>
         <form action={enrollParticipant} className="grid items-end gap-3 md:grid-cols-4">
           <input type="hidden" name="campaign" value={campaign.id} />
-          <Field label="Account email"><input name="email" type="email" maxLength={254} className={fieldClass} required /></Field>
+          <Field label="Verified email or phone"><input name="email" maxLength={254} className={fieldClass} required autoCapitalize="none" /></Field>
           <Field label="Display name"><input name="name" maxLength={100} className={fieldClass} required /></Field>
           <Field label="Campaign role"><select name="role" className={fieldClass}><option value="farmer">Farmer</option><option value="dealer">Dealer</option>{owner && <option value="admin">Administrator</option>}</select></Field>
           <button className={buttonClass}>Enroll participant</button>
@@ -227,7 +229,7 @@ export default async function RewardsPage({ searchParams: routeSearchParams }: {
       </Panel>}
     </>}
     {!campaign && !organizations.length && !error && <Panel title="No rewards campaigns yet">
-      <p className="text-sm text-slate-600">Ask a campaign administrator to enroll the verified email you use for FarmOS.</p>
+      <p className="text-sm text-slate-600">Ask a campaign administrator to enroll the verified email or phone you use for FarmOS.</p>
     </Panel>}
     {organizations.length > 0 && <Panel title="Start a funded campaign">
       <p className="mb-4 text-sm text-slate-700">Use the redemption limit the brand has agreed to fund. Each redemption reserves ₹200.</p>

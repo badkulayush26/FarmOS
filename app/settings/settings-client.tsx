@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import { useState } from 'react';
 import {
   activateSeasonAction, addMemberAction, createSeasonAction,
@@ -55,6 +57,7 @@ export function SettingsClient({
   members: MemberRow[];
   seasons: Season[];
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -95,6 +98,7 @@ export function SettingsClient({
     run(
       () =>
         updateFarmProfileAction({
+          expectedOrganization,
           orgName: farmName,
           farmName,
           village,
@@ -433,6 +437,7 @@ export function SettingsClient({
             run(
               () =>
                 createSeasonAction({
+                  expectedOrganization,
                   name: seasonName,
                   seasonType,
                   startDate: seasonStart,
@@ -509,7 +514,7 @@ export function SettingsClient({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => addMemberAction({ email: memberEmail, role: memberRole }), {
+            run(() => addMemberAction({ expectedOrganization, email: memberEmail, role: memberRole }), {
               onSuccess: () => {
                 success('Access granted.');
                 setShowMemberForm(false);

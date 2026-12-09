@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { AppShell } from '@/components/layout/app-shell';
 import { getOrgMembers, getSeasons, requireMembership } from '@/lib/queries';
 import { SettingsClient } from './settings-client';
@@ -18,6 +19,11 @@ export default async function SettingsPage() {
         members={members}
         seasons={seasons}
       />
+      <div className="mx-auto mb-xl max-w-5xl px-gutter">
+        <Link href="/offers/privacy" className="text-sm font-semibold text-farm-primary underline underline-offset-4">
+          Sponsored offer privacy and consent
+        </Link>
+      </div>
     </AppShell>
   );
 }

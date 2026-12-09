@@ -2,21 +2,54 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { navigationItems, roleLabels } from '@/lib/constants';
 import { signOutAction } from '@/lib/auth-actions';
 import type { Membership } from '@/lib/types';
+import type { ReleaseFeature } from '@/lib/release-features';
+import { useUiText } from '@/lib/ui-language';
 
-export function Sidebar({ membership }: { membership: Membership }) {
+const guardedLinks: Partial<Record<string, ReleaseFeature>> = {
+  '/ask': 'ask_farmos',
+  '/rewards': 'rewards',
+  '/offers': 'sponsored_offers',
+  '/offers/partner': 'partner_portal',
+  '/workspaces': 'workspaces',
+};
+
+export function Sidebar({ membership, features }: {
+  membership: Membership;
+  features: Partial<Record<ReleaseFeature, boolean>>;
+}) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
+  const t = useUiText();
+
+  useEffect(() => {
+    if (!features.workspaces) return;
+    function onWorkspaceChange(event: StorageEvent) {
+      if (event.key !== 'farmos.workspace.changed' || !event.newValue) return;
+      try {
+        const { organizationId } = JSON.parse(event.newValue);
+        if (typeof organizationId === 'string' && organizationId !== membership.organization.id) {
+          window.location.reload();
+        }
+      } catch {
+        // Ignore malformed storage messages.
+      }
+    }
+    window.addEventListener('storage', onWorkspaceChange);
+    return () => window.removeEventListener('storage', onWorkspaceChange);
+  }, [features.workspaces, membership.organization.id]);
 
   const nav = (
     <nav className="flex-1 space-y-1 overflow-y-auto">
       {navigationItems.map((item) => {
+        const feature = guardedLinks[item.href];
+        if (feature && !features[feature]) return null;
         const active =
           pathname === item.href ||
-          (item.href !== '/' && pathname.startsWith(item.href));
+          (item.href !== '/' && item.href !== '/offers' && pathname.startsWith(`${item.href}/`));
         return (
           <Link
             key={item.href}
@@ -29,10 +62,17 @@ export function Sidebar({ membership }: { membership: Membership }) {
             }`}
           >
             <span className="material-symbols-outlined text-[20px]">{item.icon}</span>
-            <span>{item.label}</span>
+            <span>{t(item.label)}</span>
           </Link>
         );
       })}
+      {features.offline_entry && membership.farm
+        && ['owner', 'manager', 'supervisor'].includes(membership.role) && (
+        <a href="/offline-entry.html" className="flex items-center gap-3 border-l-4 border-transparent px-4 py-2.5 text-sm text-farm-on-secondary-fixed-variant hover:text-white">
+          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">offline_bolt</span>
+          {t('Offline work')}
+        </a>
+      )}
     </nav>
   );
 
@@ -55,7 +95,7 @@ export function Sidebar({ membership }: { membership: Membership }) {
       <div className="px-md mt-auto pt-lg">
         <div className="px-4 py-3 border-t border-farm-outline-variant/20">
           <p className="text-[10px] text-farm-outline uppercase tracking-widest">
-            {roleLabels[membership.role]}
+            {t(roleLabels[membership.role])}
           </p>
           <form action={signOutAction}>
             <button
@@ -76,7 +116,7 @@ export function Sidebar({ membership }: { membership: Membership }) {
       {/* Mobile: most farmers open this on a phone, so the nav collapses. */}
       <button
         onClick={() => setOpen(true)}
-        aria-label="Open menu"
+        aria-label={t('Open menu')}
         className="md:hidden fixed top-3 left-3 z-50 w-10 h-10 rounded-lg bg-farm-on-background text-white flex items-center justify-center shadow-lg"
       >
         <span className="material-symbols-outlined">menu</span>

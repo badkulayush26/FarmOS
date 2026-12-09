@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
@@ -61,6 +63,7 @@ export function InventoryClient({
   canEdit: boolean;
   canManageStores: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -141,6 +144,7 @@ export function InventoryClient({
     if (!itemDraft) return;
     run(
       () => saveInventoryItemAction({
+        expectedOrganization,
         id: itemDraft.id,
         name: itemDraft.name,
         category: itemDraft.category,
@@ -200,6 +204,7 @@ export function InventoryClient({
     if (!storeDraft) return;
     run(
       () => saveWarehouseAction({
+        expectedOrganization,
         id: storeDraft.id,
         name: storeDraft.name,
         kind: storeDraft.kind,
@@ -219,6 +224,7 @@ export function InventoryClient({
     if (!binDraft) return;
     run(
       () => saveBinAction({
+        expectedOrganization,
         id: binDraft.id,
         warehouseId: binDraft.warehouseId,
         code: binDraft.code,

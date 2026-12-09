@@ -7,6 +7,8 @@ import { getWorkerPayables } from '@/lib/labour-queries';
 import { sumWages } from '@/lib/labour';
 import { getMachinerySummaries } from '@/lib/machinery-queries';
 import { getMembership } from '@/lib/queries';
+import { routeFarmQuestion } from '@/lib/farm-ai-router';
+import { requireReleaseFeature } from '@/lib/release-features';
 
 export type FarmQuestionResult =
   | { error: string }
@@ -17,16 +19,16 @@ export async function answerFarmQuestion(
   _previous: FarmQuestionResult,
   form: FormData,
 ): Promise<FarmQuestionResult> {
+  await requireReleaseFeature('ask_farmos');
   const question = form.get('question');
-  if (typeof question !== 'string' || question.length > 160) {
+  if (typeof question !== 'string' || !question.trim() || question.length > 160) {
     return { error: 'Enter a question of up to 160 characters.' };
   }
-  const intent = identifyFarmQuestion(question);
-  if (!intent) return { error: 'Choose one of the sample questions to get an answer from your records.' };
-
   try {
     const membership = await getMembership();
     if (!membership) return { error: 'Sign in to your farm to view its records.' };
+    const intent = identifyFarmQuestion(question) ?? await routeFarmQuestion(question);
+    if (!intent) return { error: 'Choose one of the sample questions to get an answer from your records.' };
     const { organization, role, activeSeason } = membership;
     if (intent !== 'diesel_logged' && role !== 'owner' && role !== 'manager') {
       return { error: 'Ask a farm owner or manager for money and wage totals.' };

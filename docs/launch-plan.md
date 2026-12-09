@@ -1,41 +1,59 @@
-# FarmOS launch plan
+# FarmOS full release plan
 
-Start with one farmer workflow in Kesli–Sagar. Record the day's field work,
-labour and diesel, see what is still payable, then follow the harvest through
-storage, sale and collection. Use the same records for a farm owner and their
-supervisor.
+Launch the complete application after its database, access controls and main
+workflows pass verification. Decide module visibility independently from which
+features are built. Use staging and synthetic accounts for release testing.
 
-| Phase | Workstream | Acceptance |
-| --- | --- | --- |
-| Pilot foundation | Labour | Attendance earns wages. Advances and actual payments have receipts and affect the cash statement once. Historical calculations remain visible as earned wages. |
-| Pilot foundation | Finance and reports | Complete date-scoped totals, navigable ledger, figures linked by field ID, and separate cash movements and outstanding balances. |
-| Pilot foundation | Field operations | A retry of the same operation closes one job with one set of stock and expense entries. A failed machinery reassignment leaves the previous links intact. |
-| Pilot foundation | Farmer home | Mobile access to attendance, money, work and harvest. Validate dates in India time and test on a low-cost Android phone. |
-| Farm workflows | Crop and harvest | Field crop stages, quantity and moisture per lot, godown stock, sale and collection recorded against the same lot. |
-| Farm workflows | Machinery | Diesel, hours, service due and optional field-job linkage. Reconcile against a real tractor's register. |
-| Farm workflows | Larger farms | Verified farm switcher, per-farm permissions, supervisor approvals, bulk entries, and shareable statements. Prevent broader access when an account belongs to several farms. |
-| Farmer adoption | Hindi, access and connectivity | Translate the core forms and summaries, validate assisted onboarding, configure a phone OTP provider, and test duplicate-safe offline queues and clear sync status. |
-| Dealer pilot | Rewards | One capped campaign and enrolled dealer and farmer accounts. For a ₹1,200 eligible bill, 200 points leave ₹1,000 payable. Reconcile ₹200 in dealer settlement and verify duplicates, cancellations and reversals. |
-| AI | Voice and farm questions | Ask FarmOS starts with three supported questions backed by role-scoped read tools and links to the records. The next step adds model-based routing, Hindi voice drafts with confirmation, and reviewed crop guidance with expert referral. |
-| Company pilot | Opt-in offers and reporting | Validate in-app sponsored offers, farmer-requested callbacks, aggregate reporting, consent history and withdrawal. Verify anonymity thresholds and document which fields each partner receives. |
+| Workstream | Release checks |
+| --- | --- |
+| Labour and Finance | Match earned wages, advances, payments and outstanding balances. Verify each payout creates one expense. Export a seasonal field statement and reconcile recorded costs, collections and amounts due. |
+| Field operations | Verify job completion, stock use, cost posting and approvals with repeated requests. Check supervisor batch work and attendance. |
+| Crop and harvest | Record crop stage, quantity, moisture and godown lot. Sell stock, collect partial payments and verify the outstanding balance. |
+| Machinery | Reconcile diesel and service history, owned and hired job costs, and measured cost per hour and acre. |
+| Farm access | Switch between two farm workspaces with different roles. Verify foreign records are inaccessible and stale forms cannot write into the other farm. |
+| Farmer adoption | Verify Hindi navigation and forms on Android, email and phone onboarding, and offline planned-work capture, reconnect and deduplication. |
+| Rewards | Verify the ₹1,200 bill, 200 points, ₹1,000 payable and ₹200 manual settlement. Exercise confirmation, cancellation and reversal. |
+| AI and crop observations | Verify allowed read-only questions, model unavailable fallback, Hindi dictation and explicit submission. Test assigned crop reviewers. |
+| Company offers | Verify farmer consent and withdrawal, callbacks visible only to assigned suppliers and campaign reports released only after the privacy threshold. |
 
-The pilot code includes labour payables, full-period finance, retry-safe
-planner writes, Hindi home shortcuts, harvest lots and receipts, machinery
-logs, dealer rewards and the first three Ask FarmOS questions. The production
-build passes. The SQL regression suite and browser smoke tests still need a
-staging environment before the pilot can use live records.
+## Configure optional modules
 
-## Pilot and public launch
+A database operator can switch modules off in staging or production using the
+private release settings. App links and routes respect these settings. Rewards,
+offer and crop review database APIs also enforce their switches.
 
-1. Walk through the existing registers with one family farm, 8–12 local
-   farmers and 1–2 larger operators. Start with wheat and compare the app's
-   figures against their actual registers each week.
-2. On staging, use synthetic data to run all migrations, test roles and
-   cross-farm access, and run a production build and mobile browser smoke
-   tests. Exercise wage payment, activity retry, harvest checkout and the
-   farmer and dealer rewards flows.
-3. Review current framework security updates, staging logs, database backup
-   and rollback, consent copy and brand availability before a public launch.
-4. Use a 30-second median entry time, fourth-week unprompted usage by at least
-   half the pilot farms, and one paid farm or FPO as pilot targets. Review them
-   alongside a successful dealer reconciliation before expanding the rollout.
+```sql
+SELECT feature, enabled FROM farmos_private.release_features ORDER BY feature;
+
+UPDATE farmos_private.release_features
+SET enabled = false
+WHERE feature IN ('sponsored_offers', 'partner_portal');
+```
+
+Allow the privacy page to stay accessible so farmers can withdraw a reporting
+choice or cancel a callback after a module is disabled. Turning off offline
+entry stops server sync. Previously saved drafts remain on the farmer's device.
+
+Phone OTP is off by default. Configure Supabase Phone Auth and an SMS provider
+in the target environment, test with a staging number, then enable `phone_otp`.
+For optional Ask FarmOS model routing, set server-side
+`FARM_AI_OPENAI_API_KEY` and `FARM_AI_OPENAI_MODEL`. The app can answer its
+supported deterministic questions without these settings.
+
+Bootstrap an authorized FarmOS staff account once in
+`farmos_partner.operators` using the database operator account. That staff
+account can manage companies, campaigns, eligible farm IDs and partner roles
+at `/offers/partner/manage`. Partner staff sign in at `/offers/partner`.
+Schedule `farmos_partner.expire_callbacks()` so expired callback numbers are
+removed from storage. Use the resulting thresholded reports for external sharing.
+
+## Before public launch
+
+1. Apply migrations in staging and run `./supabase/tests/run.sh` against a
+   disposable PostgreSQL server. Verify the migration also works on a
+   production-like copy with existing records.
+2. Run production build, type checking and lint. Exercise the release checks
+   above on mobile with synthetic owner, supervisor, dealer, farmer, analyst
+   and supplier accounts.
+3. Review dependency patches, backups, access, operational monitoring, and
+   launch visibility. Configure the public domain once the release is verified.

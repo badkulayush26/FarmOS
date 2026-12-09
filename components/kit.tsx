@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useTransition, type ReactNode } from 'react';
+import { useUiText } from '@/lib/ui-language';
 
 /*
   The few primitives every page needs, in the app's own visual language.
@@ -19,6 +20,7 @@ export function Toast({
   tone?: 'success' | 'error';
   onDone: () => void;
 }) {
+  const t = useUiText();
   useEffect(() => {
     if (!message) return;
     const t = setTimeout(onDone, 3500);
@@ -38,7 +40,7 @@ export function Toast({
       <span className="material-symbols-outlined text-[20px]">
         {tone === 'error' ? 'error' : 'check_circle'}
       </span>
-      <span className="text-sm font-semibold max-w-xs">{message}</span>
+      <span className="text-sm font-semibold max-w-xs">{t(message)}</span>
     </div>
   );
 }
@@ -73,6 +75,7 @@ export function Modal({
   children: ReactNode;
   wide?: boolean;
 }) {
+  const t = useUiText();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -89,29 +92,29 @@ export function Modal({
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
       <button
-        aria-label="Close"
+        aria-label={t('Close')}
         onClick={onClose}
         className="absolute inset-0 bg-farm-on-background/50 backdrop-blur-sm cursor-default"
       />
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={t(title)}
         className={`relative bg-white rounded-2xl shadow-2xl w-full ${
           wide ? 'max-w-2xl' : 'max-w-md'
         } max-h-[90vh] overflow-y-auto animate-slide-up`}
       >
         <div className="sticky top-0 bg-white px-6 py-4 border-b border-farm-outline-variant/30 flex items-start justify-between gap-4 rounded-t-2xl">
           <div>
-            <h3 className="text-lg font-bold text-farm-on-surface">{title}</h3>
+            <h3 className="text-lg font-bold text-farm-on-surface">{t(title)}</h3>
             {description && (
-              <p className="text-xs text-farm-outline mt-0.5">{description}</p>
+              <p className="text-xs text-farm-outline mt-0.5">{t(description)}</p>
             )}
           </div>
           <button
             onClick={onClose}
             className="text-farm-outline hover:text-farm-on-surface shrink-0"
-            aria-label="Close dialog"
+            aria-label={t('Close dialog')}
           >
             <span className="material-symbols-outlined">close</span>
           </button>
@@ -135,14 +138,15 @@ export function Field({
   required?: boolean;
   children: ReactNode;
 }) {
+  const t = useUiText();
   return (
     <label className="block space-y-1">
       <span className="block text-[11px] font-bold text-farm-outline uppercase tracking-wider">
-        {label}
+        {t(label)}
         {required && <span className="text-red-500 ml-0.5">*</span>}
       </span>
       {children}
-      {hint && <span className="block text-[11px] text-farm-outline">{hint}</span>}
+      {hint && <span className="block text-[11px] text-farm-outline">{t(hint)}</span>}
     </label>
   );
 }
@@ -154,7 +158,8 @@ const inputClass =
   'disabled:text-farm-outline';
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <input {...props} className={`${inputClass} ${props.className ?? ''}`} />;
+  const t = useUiText();
+  return <input {...props} placeholder={props.placeholder && t(props.placeholder)} className={`${inputClass} ${props.className ?? ''}`} />;
 }
 
 export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
@@ -162,9 +167,11 @@ export function Select(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
 }
 
 export function Textarea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const t = useUiText();
   return (
     <textarea
       {...props}
+      placeholder={props.placeholder && t(props.placeholder)}
       className={`${inputClass} h-auto py-2 ${props.className ?? ''}`}
     />
   );
@@ -183,6 +190,7 @@ export function Button({
   loading?: boolean;
   icon?: string;
 }) {
+  const t = useUiText();
   const base =
     'inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg text-sm ' +
     'font-bold transition-all active:scale-95 disabled:opacity-50 ' +
@@ -208,7 +216,7 @@ export function Button({
       ) : (
         icon && <span className="material-symbols-outlined text-[18px]">{icon}</span>
       )}
-      {children}
+      {typeof children === 'string' ? t(children) : children}
     </button>
   );
 }
@@ -253,16 +261,17 @@ export function PageHeader({
   subtitle?: string;
   actions?: ReactNode;
 }) {
+  const t = useUiText();
   return (
     <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-xl">
       <div>
         {eyebrow && (
           <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
-            {eyebrow}
+            {t(eyebrow)}
           </p>
         )}
-        <h2 className="text-3xl font-bold text-farm-on-surface tracking-tight">{title}</h2>
-        {subtitle && <p className="text-sm text-farm-on-surface-variant mt-1">{subtitle}</p>}
+        <h2 className="text-3xl font-bold text-farm-on-surface tracking-tight">{t(title)}</h2>
+        {subtitle && <p className="text-sm text-farm-on-surface-variant mt-1">{t(subtitle)}</p>}
       </div>
       {actions && <div className="flex gap-sm shrink-0">{actions}</div>}
     </div>
@@ -280,13 +289,14 @@ export function EmptyState({
   description: string;
   action?: ReactNode;
 }) {
+  const t = useUiText();
   return (
     <div className="flex flex-col items-center justify-center text-center py-16 px-6 bg-white rounded-2xl border border-dashed border-farm-outline-variant/50">
       <span className="material-symbols-outlined text-[48px] text-farm-outline-variant mb-3">
         {icon}
       </span>
-      <h3 className="text-base font-bold text-farm-on-surface">{title}</h3>
-      <p className="text-sm text-farm-outline mt-1 max-w-sm">{description}</p>
+      <h3 className="text-base font-bold text-farm-on-surface">{t(title)}</h3>
+      <p className="text-sm text-farm-outline mt-1 max-w-sm">{t(description)}</p>
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

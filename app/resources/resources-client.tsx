@@ -1,10 +1,12 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import Link from 'next/link';
 import { useState } from 'react';
 import { deleteResourceAction, saveResourceAction } from '@/lib/actions';
 import { resourceCategoryLabels, resourceStatusLabels } from '@/lib/constants';
-import type { MachineSummary } from '@/lib/machinery';
+import { machineOwnershipLabels, type MachineCostSummary, type MachineOwnership, type MachineSummary } from '@/lib/machinery';
 import type { Resource, ResourceCategory, ResourceStatus } from '@/lib/types';
 import {
   Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Select,
@@ -33,6 +35,7 @@ type Draft = {
   name: string;
   category: ResourceCategory;
   status: ResourceStatus;
+  ownership: MachineOwnership | '';
   location: string;
   unitCount: string;
   notes: string;
@@ -42,6 +45,7 @@ const emptyDraft: Draft = {
   name: '',
   category: 'tractor',
   status: 'available',
+  ownership: '',
   location: '',
   unitCount: '1',
   notes: '',
@@ -50,14 +54,17 @@ const emptyDraft: Draft = {
 export function ResourcesClient({
   resources,
   summaries,
+  costSummaries,
   canEdit,
   canDelete,
 }: {
   resources: Resource[];
   summaries: Record<string, MachineSummary>;
+  costSummaries: Record<string, MachineCostSummary>;
   canEdit: boolean;
   canDelete: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -74,10 +81,12 @@ export function ResourcesClient({
     run(
       () =>
         saveResourceAction({
+          expectedOrganization,
           id: draft.id,
           name: draft.name,
           category: draft.category,
           status: draft.status,
+          ownership: draft.ownership || null,
           location: draft.location,
           unitCount: Number(draft.unitCount) || 1,
           notes: draft.notes,
@@ -97,6 +106,7 @@ export function ResourcesClient({
     run(
       () =>
         saveResourceAction({
+          expectedOrganization,
           id: resource.id,
           name: resource.name,
           category: resource.category,
@@ -194,6 +204,7 @@ export function ResourcesClient({
                     <h3 className="font-bold truncate">{resource.name}</h3>
                     <p className="text-xs text-farm-outline">
                       {resourceCategoryLabels[resource.category]}
+                      {resource.ownership && ` • ${machineOwnershipLabels[resource.ownership]}`}
                       {resource.unit_count > 1 && ` • ${resource.unit_count} units`}
                     </p>
                   </div>
@@ -210,14 +221,14 @@ export function ResourcesClient({
                 </p>
               )}
 
-              <MachineFuelMetrics summary={summaries[resource.id]} />
+              <MachineFuelMetrics summary={summaries[resource.id]} costs={costSummaries[resource.id]} />
 
               <Link
                 href={`/resources/${resource.id}`}
                 className="inline-flex items-center gap-1.5 text-sm font-bold text-farm-primary hover:underline"
-                aria-label={`Fuel and service for ${resource.name}`}
+                aria-label={`Fuel, costs and service for ${resource.name}`}
               >
-                Fuel &amp; service
+                Fuel, costs &amp; service
                 <span aria-hidden="true" className="material-symbols-outlined text-[16px]">arrow_forward</span>
               </Link>
 
@@ -251,6 +262,7 @@ export function ResourcesClient({
                           name: resource.name,
                           category: resource.category,
                           status: resource.status,
+                          ownership: resource.ownership ?? '',
                           location: resource.location ?? '',
                           unitCount: String(resource.unit_count),
                           notes: resource.notes ?? '',
@@ -344,6 +356,17 @@ export function ResourcesClient({
               </Field>
             </div>
 
+            <Field label="Ownership">
+              <Select
+                value={draft.ownership}
+                onChange={(e) => setDraft({ ...draft, ownership: e.target.value as Draft['ownership'] })}
+              >
+                <option value="">Unspecified</option>
+                <option value="owned">Owned</option>
+                <option value="hired">Hired</option>
+              </Select>
+            </Field>
+
             <Field label="Notes">
               <Textarea
                 rows={2}
@@ -372,7 +395,7 @@ export function ResourcesClient({
       >
         <p className="text-sm text-farm-on-surface-variant">
           <strong>{confirmDelete?.name}</strong> will be removed from your list.
-          Its diesel fill history will also be removed.
+          Its diesel fill history and job usage will also be removed.
         </p>
         <div className="flex gap-2 mt-6">
           <Button

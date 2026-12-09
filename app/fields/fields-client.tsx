@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import { useMemo, useState } from 'react';
 import { deleteFieldAction, saveFieldAction } from '@/lib/actions';
 import { commonCrops, fieldStatusLabels, formatNumber } from '@/lib/constants';
@@ -46,6 +48,7 @@ export function FieldsClient({
   canEdit: boolean;
   canDelete: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -77,6 +80,7 @@ export function FieldsClient({
     run(
       () =>
         saveFieldAction({
+          expectedOrganization,
           id: draft.id,
           name: draft.name,
           areaAcres: Number(draft.areaAcres) || 0,

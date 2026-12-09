@@ -8,6 +8,36 @@ export type MachineSummary = {
   next_service_hour: number | null;
 };
 
+export type MachineOwnership = 'owned' | 'hired';
+
+export const machineOwnershipLabels: Record<MachineOwnership, string> = {
+  owned: 'Owned',
+  hired: 'Hired',
+};
+
+export type MachineCostSummary = {
+  resource_id: string;
+  rental_charges: number | null;
+  cost_per_hour: number | null;
+  cost_per_acre: number | null;
+};
+
+export type MachineJobCost = {
+  activity_id: string;
+  job_title: string;
+  planned_for: string | null;
+  field_name: string | null;
+  ownership: MachineOwnership;
+  hours_worked: number | null;
+  acres_worked: number | null;
+  rental_charge: number | null;
+  recorded_fuel_cost: number | null;
+  unpriced_fills: number;
+  recorded_cost: number | null;
+  cost_per_hour: number | null;
+  cost_per_acre: number | null;
+};
+
 export type MachineFill = {
   id: string;
   filled_on: string;

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Offline activity · FarmOS</title>
+  <link rel="stylesheet" href="/offline-entry.css">
+  <script src="/offline-entry.js" defer></script>
+</head>
+<body>
+  <main>
+    <a class="back" href="/planner" data-t="back">Operations</a>
+    <h1 data-t="heading">Plan work offline</h1>
+    <p data-t="intro">Save planned activities on this device and send them to FarmOS when you reconnect.</p>
+    <p id="connection" role="status"></p>
+    <p id="feedback" role="status"></p>
+    <div id="setup" hidden>
+      <p data-t="device">Prepare offline entry while signed in. Use a device you trust because saved work stays in this browser until it syncs.</p>
+      <button id="prepare" type="button" disabled data-t="prepare">Enable offline entry on this device</button>
+      <a id="sign-in" href="/auth?next=%2Foffline-entry.html" hidden data-t="signIn">Sign in</a>
+    </div>
+    <form id="entry" hidden>
+      <label for="title" data-t="title">Activity name</label>
+      <input type="text" id="title" maxlength="160" required>
+      <label for="type" data-t="type">Work type</label>
+      <select id="type" required>
+        <option value="cultivation" data-t="cultivation">Cultivation</option>
+        <option value="sowing" data-t="sowing">Sowing</option>
+        <option value="spraying" data-t="spraying">Spraying</option>
+        <option value="irrigation" data-t="irrigation">Irrigation</option>
+        <option value="harvesting" data-t="harvesting">Harvesting</option>
+        <option value="fertilizing" data-t="fertilizing">Fertilizing</option>
+        <option value="weeding" data-t="weeding">Weeding</option>
+        <option value="repair" data-t="repair">Repair</option>
+        <option value="diesel_refill" data-t="diesel_refill">Diesel refill</option>
+        <option value="transport" data-t="transport">Transport</option>
+        <option value="other" data-t="other">Other</option>
+      </select>
+      <label for="date" data-t="date">Planned date</label>
+      <input type="date" id="date" required>
+      <button type="submit" data-t="save">Save activity</button>
+    </form>
+    <section id="queue" hidden aria-labelledby="queue-title">
+      <h2 id="queue-title" data-t="queue">Saved on this device</h2>
+      <p id="empty" data-t="empty">No activities waiting to sync.</p>
+      <ul id="queue-items"></ul>
+      <button type="button" id="sync" data-t="sync">Sync now</button>
+    </section>
+    <noscript>Enable JavaScript to use offline entry. ऑफ़लाइन काम जोड़ने के लिए JavaScript चालू करें।</noscript>
+  </main>
+</body>
+</html>

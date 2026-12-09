@@ -1,7 +1,10 @@
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import { farmDate } from '@/lib/farm-date';
+import { releaseFeatureEnabled } from '@/lib/release-features';
+import { findWorkspaceMembership, workspaceCookie, workspaceIdPattern } from '@/lib/workspace-memberships';
 import type {
   Activity, ActivityWithRefs, Attendance, Budget, Farm, Field, FieldWithCrop,
   InventoryItemWithBalance, InventoryMovement, Membership, MemberRole,
@@ -26,19 +29,15 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
 
-  const { data: member } = await supabase
-    .from('organization_members')
-    .select('role, organization:organizations(id, name, slug)')
-    .eq('user_id', user.id)
-    .limit(1)
-    .maybeSingle();
-
-  if (!member?.organization) return null;
-
-  // Supabase types an embedded to-one join as an array; normalise it.
-  const organization = (
-    Array.isArray(member.organization) ? member.organization[0] : member.organization
-  ) as Organization;
+  const cookieValue = (await cookies()).get(workspaceCookie)?.value;
+  const [preferredUser, preferredOrganization] = cookieValue?.split(':') ?? [];
+  const preferred = preferredUser === user.id && workspaceIdPattern.test(preferredOrganization ?? '')
+    && await releaseFeatureEnabled('workspaces')
+    ? await findWorkspaceMembership(supabase, user.id, preferredOrganization)
+    : null;
+  const member = preferred ?? await findWorkspaceMembership(supabase, user.id);
+  if (!member) return null;
+  const { organization } = member;
 
   const [{ data: farm }, { data: season }] = await Promise.all([
     supabase
@@ -60,7 +59,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
   return {
     userId: user.id,
     organization,
-    role: member.role as MemberRole,
+    role: member.role,
     farm: (farm as Farm) ?? null,
     activeSeason: (season as Season) ?? null,
   };

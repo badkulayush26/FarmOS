@@ -4,10 +4,14 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { signOutAction } from '@/lib/auth-actions';
 import { roleLabels } from '@/lib/constants';
+import { LanguageChoice, useAdoptionLanguage } from '@/lib/adoption-language';
+import { useUiText } from '@/lib/ui-language';
 import type { Membership } from '@/lib/types';
 
 export function TopNav({ membership }: { membership: Membership }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const language = useAdoptionLanguage();
+  const t = useUiText();
 
   const label = membership.farm?.name ?? membership.organization.name;
   const place = [membership.farm?.village, membership.farm?.district]
@@ -20,7 +24,7 @@ export function TopNav({ membership }: { membership: Membership }) {
       <div className="min-w-0">
         <p className="text-sm font-bold text-farm-on-surface truncate">{label}</p>
         <p className="text-[11px] text-farm-outline truncate">
-          {place || 'Add your village in Settings'}
+          {place || t('Add your village in Settings')}
           {membership.activeSeason && ` • ${membership.activeSeason.name}`}
         </p>
       </div>
@@ -31,13 +35,14 @@ export function TopNav({ membership }: { membership: Membership }) {
           className="hidden sm:inline-flex items-center gap-2 bg-farm-primary text-white px-4 py-2 rounded-lg text-xs font-bold hover:brightness-110 transition-all"
         >
           <span className="material-symbols-outlined text-[18px]">add</span>
-          New work
+          {t('New work')}
         </Link>
+        <LanguageChoice language={language} />
 
         <div className="relative">
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            aria-label="Account menu"
+            aria-label={t('Account menu')}
             className="w-10 h-10 rounded-full border-2 border-farm-primary/20 bg-farm-primary/10 flex items-center justify-center text-farm-primary font-bold text-sm hover:border-farm-primary/40 transition-colors"
           >
             {initials}
@@ -53,7 +58,7 @@ export function TopNav({ membership }: { membership: Membership }) {
               <div className="absolute right-0 top-12 w-56 bg-white rounded-xl shadow-2xl border border-farm-outline-variant/20 z-50 overflow-hidden">
                 <div className="p-4 border-b border-farm-outline-variant/20">
                   <p className="text-sm font-bold text-farm-on-surface truncate">{label}</p>
-                  <p className="text-xs text-farm-outline">{roleLabels[membership.role]}</p>
+                  <p className="text-xs text-farm-outline">{t(roleLabels[membership.role])}</p>
                 </div>
                 <Link
                   href="/settings"

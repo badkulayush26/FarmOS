@@ -1,25 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { createOrganizationAction } from '@/lib/actions';
+import { LanguageChoice, useAdoptionLanguage } from '@/lib/adoption-language';
 import { seasonTypeLabels } from '@/lib/constants';
 import type { SeasonType } from '@/lib/types';
-import { Button, Field, Input, Select, Toast, useAction, useToast } from '@/components/kit';
-
-/*
-  First run. A farmer arrives here straight after signing up, with no
-  organisation yet. Everything except the farm name is optional so they can
-  reach a working app in one screen and fill the rest in later from Settings.
-*/
-
-const INDIAN_STATES = [
-  'Andhra Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
-  'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala',
-  'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya', 'Odisha',
-  'Punjab', 'Rajasthan', 'Tamil Nadu', 'Telangana', 'Tripura',
-  'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
-];
+import { Button, Field, Input, Select, useAction } from '@/components/kit';
+import { onboardingCopy, seasonHindi, states } from './copy';
 
 /** Kharif Jun–Oct, Rabi Nov–Mar, Zaid Apr–May. */
 function guessSeason(): SeasonType {
@@ -31,153 +19,128 @@ function guessSeason(): SeasonType {
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { toast, clear, error } = useToast();
   const [run, isPending] = useAction();
-
+  const language = useAdoptionLanguage();
+  const t = onboardingCopy[language];
+  const [formError, setFormError] = useState<'farmRequired' | 'signIn' | 'failed'>();
   const [farmName, setFarmName] = useState('');
   const [village, setVillage] = useState('');
   const [district, setDistrict] = useState('');
   const [state, setState] = useState('');
   const [totalAcres, setTotalAcres] = useState('');
-  const [seasonType, setSeasonType] = useState<SeasonType>(guessSeason());
+  const [seasonType, setSeasonType] = useState<SeasonType>(guessSeason);
   const [seedStarterData, setSeedStarterData] = useState(true);
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    setFormError(undefined);
     if (!farmName.trim()) {
-      error('Please enter your farm name.');
+      setFormError('farmRequired');
       return;
     }
 
     run(
-      () =>
-        createOrganizationAction({
-          orgName: farmName.trim(),
-          farmName: farmName.trim(),
-          village: village.trim() || undefined,
-          district: district.trim() || undefined,
-          state: state || undefined,
-          totalAcres: Number(totalAcres) || 0,
-          seasonType,
-          seedStarterData,
-        }),
+      () => createOrganizationAction({
+        orgName: farmName.trim(),
+        farmName: farmName.trim(),
+        village: village.trim() || undefined,
+        district: district.trim() || undefined,
+        state: state || undefined,
+        totalAcres: Number(totalAcres) || 0,
+        seasonType,
+        seedStarterData,
+      }),
       {
         onSuccess: () => {
           router.push('/');
           router.refresh();
         },
-        onError: error,
+        onError: (message) => setFormError(message === 'Please sign in first.' ? 'signIn' : 'failed'),
       }
     );
   }
 
   return (
-    <div className="min-h-screen bg-farm-background flex items-center justify-center p-4 py-10">
-      <Toast message={toast?.message ?? null} tone={toast?.tone} onDone={clear} />
-
+    <main lang={language} className="min-h-screen bg-farm-background flex items-center justify-center p-4 py-10">
       <div className="w-full max-w-lg">
+        <div className="mb-3 flex justify-end"><LanguageChoice language={language} /></div>
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-11 h-11 rounded-xl bg-farm-primary flex items-center justify-center text-white shadow-md shadow-farm-primary/20">
-            <span className="material-symbols-outlined">agriculture</span>
+          <div className="w-11 h-11 shrink-0 rounded-xl bg-farm-primary flex items-center justify-center text-white">
+            <span aria-hidden="true" className="material-symbols-outlined">agriculture</span>
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-farm-on-surface">Set up your farm</h1>
-            <p className="text-sm text-farm-outline">
-              Only the name is needed. You can add the rest later.
-            </p>
+            <h1 className="text-2xl font-bold text-farm-on-surface">{t.heading}</h1>
+            <p className="text-sm text-farm-on-surface-variant">{t.intro}</p>
           </div>
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white rounded-2xl border border-farm-outline-variant/30 shadow-sm p-6 space-y-5"
-        >
-          <Field label="Farm name" required hint="Whatever you call it — your own name works too.">
-            <Input
-              required
-              autoFocus
-              value={farmName}
-              onChange={(e) => setFarmName(e.target.value)}
-              placeholder="Ramesh Patel Farm"
-            />
+        <form onSubmit={handleSubmit} aria-busy={isPending}
+          className="bg-white rounded-2xl border border-farm-outline-variant/30 shadow-sm p-4 sm:p-6 space-y-5">
+          <Field label={t.farm} required>
+            <Input required value={farmName} aria-describedby="farm-name-hint"
+              onChange={(event) => setFarmName(event.target.value)} />
           </Field>
+          <p id="farm-name-hint" className="text-xs text-farm-on-surface-variant">{t.farmHint}</p>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Village">
-              <Input
-                value={village}
-                onChange={(e) => setVillage(e.target.value)}
-                placeholder="Koha"
-              />
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label={t.village}>
+              <Input value={village} onChange={(event) => setVillage(event.target.value)} />
             </Field>
-            <Field label="District">
-              <Input
-                value={district}
-                onChange={(e) => setDistrict(e.target.value)}
-                placeholder="Sagar"
-              />
+            <Field label={t.district}>
+              <Input value={district} onChange={(event) => setDistrict(event.target.value)} />
             </Field>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="State">
-              <Select value={state} onChange={(e) => setState(e.target.value)}>
-                <option value="">Select…</option>
-                {INDIAN_STATES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label={t.state}>
+              <Select value={state} onChange={(event) => setState(event.target.value)}>
+                <option value="">{t.select}</option>
+                {states.map(([name, hindi]) => (
+                  <option key={name} value={name}>{language === 'hi' ? hindi : name}</option>
+                ))}
+              </Select>
+            </Field>
+            <div>
+              <Field label={t.acres}>
+                <Input type="number" min="0" step="any" inputMode="decimal" value={totalAcres}
+                  aria-describedby="land-area-hint" onChange={(event) => setTotalAcres(event.target.value)} />
+              </Field>
+              <p id="land-area-hint" className="text-xs text-farm-on-surface-variant mt-1">{t.acresHint}</p>
+            </div>
+          </div>
+
+          <div>
+            <Field label={t.season}>
+              <Select value={seasonType} aria-describedby="season-hint"
+                onChange={(event) => setSeasonType(event.target.value as SeasonType)}>
+                {(Object.keys(seasonTypeLabels) as SeasonType[]).map((value) => (
+                  <option key={value} value={value}>
+                    {language === 'hi' ? seasonHindi[value] : seasonTypeLabels[value]}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field label="Total land" hint="In acres. A rough number is fine.">
-              <Input
-                type="number"
-                min="0"
-                step="0.1"
-                inputMode="decimal"
-                value={totalAcres}
-                onChange={(e) => setTotalAcres(e.target.value)}
-                placeholder="12"
-              />
-            </Field>
+            <p id="season-hint" className="text-xs text-farm-on-surface-variant mt-1">{t.seasonHint}</p>
           </div>
 
-          <Field label="Current season" hint="Picked from today's date. Change if needed.">
-            <Select
-              value={seasonType}
-              onChange={(e) => setSeasonType(e.target.value as SeasonType)}
-            >
-              {(Object.keys(seasonTypeLabels) as SeasonType[]).map((s) => (
-                <option key={s} value={s}>
-                  {seasonTypeLabels[s]}
-                </option>
-              ))}
-            </Select>
-          </Field>
-
           <label className="flex items-start gap-3 p-3 bg-farm-surface-container-low rounded-lg cursor-pointer">
-            <input
-              type="checkbox"
-              checked={seedStarterData}
-              onChange={(e) => setSeedStarterData(e.target.checked)}
-              className="mt-0.5 h-4 w-4 accent-farm-primary"
-            />
+            <input type="checkbox" checked={seedStarterData}
+              onChange={(event) => setSeedStarterData(event.target.checked)}
+              className="mt-0.5 h-5 w-5 shrink-0 accent-farm-primary" />
             <span className="text-sm">
-              <span className="font-bold block text-farm-on-surface">
-                Add common stock items to start
-              </span>
-              <span className="text-farm-outline text-xs">
-                Urea, DAP, diesel, seed and one tractor. You can edit or delete them.
-              </span>
+              <span className="font-bold block text-farm-on-surface">{t.seed}</span>
+              <span className="text-farm-on-surface-variant text-xs">{t.seedHint}</span>
             </span>
           </label>
 
-          <Button type="submit" loading={isPending} className="w-full" icon="arrow_forward">
-            Create my farm
+          <div role="alert" className={formError ? 'text-sm font-medium text-red-800' : 'sr-only'}>
+            {formError && t[formError]}
+          </div>
+          <Button type="submit" loading={isPending} className="w-full">
+            {isPending ? t.pending : t.submit}
           </Button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

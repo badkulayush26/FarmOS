@@ -20,6 +20,8 @@ CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
   email_confirmed_at timestamptz,
+  phone text,
+  phone_confirmed_at timestamptz,
   raw_user_meta_data jsonb
 );
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$

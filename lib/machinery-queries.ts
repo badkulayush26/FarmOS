@@ -1,8 +1,9 @@
 import { createSupabaseServerClient } from '@/lib/supabase-server';
-import type { MachineFieldJob, MachineFill, MachineSummary } from '@/lib/machinery';
+import type { MachineCostSummary, MachineFieldJob, MachineFill, MachineJobCost, MachineSummary } from '@/lib/machinery';
 import type { Resource } from '@/lib/types';
 
 export const fuelHistoryPageSize = 25;
+const jobUsagePageSize = 25;
 
 export async function getMachinerySummaries(orgId: string, resourceId?: string) {
   const supabase = await createSupabaseServerClient();
@@ -12,6 +13,31 @@ export async function getMachinerySummaries(orgId: string, resourceId?: string) 
   });
   if (error) throw new Error(error.message);
   return data as MachineSummary[];
+}
+
+export async function getMachineryCostSummaries(orgId: string, resourceId?: string) {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.rpc('get_machinery_cost_summaries', {
+    p_organization_id: orgId,
+    p_resource_id: resourceId ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return data as MachineCostSummary[];
+}
+
+export async function getMachineJobCosts(machine: Resource, page: number) {
+  const supabase = await createSupabaseServerClient();
+  const offset = (page - 1) * jobUsagePageSize;
+  const { data, error } = await supabase
+    .from('machinery_job_costs')
+    .select('*')
+    .eq('organization_id', machine.organization_id)
+    .eq('resource_id', machine.id)
+    .order('planned_for', { ascending: false, nullsFirst: false })
+    .order('activity_id')
+    .range(offset, offset + jobUsagePageSize);
+  if (error) throw new Error(error.message);
+  return { jobs: data.slice(0, jobUsagePageSize) as MachineJobCost[], hasMore: data.length > jobUsagePageSize };
 }
 
 export async function getMachine(orgId: string, id: string) {

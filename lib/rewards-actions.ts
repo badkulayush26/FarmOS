@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createSupabaseActionClient } from '@/lib/supabase-server';
+import { requireReleaseFeature } from '@/lib/release-features';
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -19,6 +20,7 @@ function finish(campaign: string, notice: string, success: boolean): never {
 }
 
 async function run(campaign: string, name: string, params: Record<string, string | number | boolean | null>, message: string) {
+  await requireReleaseFeature('rewards');
   const supabase = await createSupabaseActionClient();
   const { data, error } = await supabase.rpc(name, params);
   if (error) {

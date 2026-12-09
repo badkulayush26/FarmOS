@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react';
 import Link from 'next/link';
 import { answerFarmQuestion } from '@/lib/farm-question-actions';
 import { farmQuestionExamples } from '@/lib/farm-questions';
+import { HindiDictation } from './hindi-dictation';
 
 export function AskForm() {
   const [question, setQuestion] = useState('');
@@ -25,6 +26,7 @@ export function AskForm() {
             {pending ? 'Checking…' : 'Ask'}
           </button>
         </div>
+        <HindiDictation onDraft={(draft) => setQuestion(draft.slice(0, 160))} disabled={pending} />
         <div className="flex flex-wrap gap-2" role="group" aria-label="Example questions">
           {farmQuestionExamples.map((example) => (
             <button key={example} type="button" lang="hi" onClick={() => setQuestion(example)}

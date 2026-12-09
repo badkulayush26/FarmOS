@@ -1,5 +1,8 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+import { HindiDictation } from '@/app/ask/hindi-dictation';
+
 import { useMemo, useState } from 'react';
 import {
   completeActivityAction, deleteActivityAction, saveActivityAction,
@@ -134,16 +137,18 @@ const iso = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 export function PlannerClient({
-  activities, fields, workers, items, resources, canEdit, canDelete,
+  activities, fields, workers, items, resources, dictation, canEdit, canDelete,
 }: {
   activities: ActivityWithRefs[];
   fields: FieldWithCrop[];
   workers: Worker[];
   items: InventoryItemWithBalance[];
   resources: Resource[];
+  dictation: boolean;
   canEdit: boolean;
   canDelete: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -202,6 +207,7 @@ export function PlannerClient({
     if (!draft || isPending) return;
     run(
       () => saveActivityAction({
+        expectedOrganization,
         id: draft.id,
         requestId: draft.requestId,
         title: draft.title,
@@ -364,6 +370,9 @@ export function PlannerClient({
                 placeholder="Spray soybean in Tala"
               />
             </Field>
+            {dictation && <HindiDictation disabled={isPending} onDraft={title => {
+              setDraft(current => current ? { ...current, title: title.slice(0, 160) } : current);
+            }} />}
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Type">

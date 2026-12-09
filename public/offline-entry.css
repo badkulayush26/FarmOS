@@ -1,0 +1,79 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #172816;
+  background: #f7f8f1;
+  line-height: 1.5;
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 35rem;
+  margin-inline: auto;
+  padding: 1.25rem;
+}
+h1, h2 {
+  line-height: 1.2;
+}
+a {
+  color: #28512b;
+  font-weight: 700;
+}
+.back {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+}
+form, section, #setup {
+  margin-block: 1.25rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid #b8c4b6;
+  border-radius: 0.75rem;
+}
+label {
+  display: block;
+  font-weight: 700;
+}
+input, select, button {
+  box-sizing: border-box;
+  min-height: 2.75rem;
+  font: inherit;
+  border: 1px solid #697e67;
+  border-radius: 0.4rem;
+  padding: 0.4rem 0.8rem;
+}
+input, select {
+  width: 100%;
+  margin-bottom: 0.75rem;
+  background: white;
+  color: inherit;
+}
+button {
+  background: #305d32;
+  color: white;
+  font-weight: 700;
+}
+button:disabled {
+  opacity: 0.55;
+}
+:focus-visible {
+  outline: 3px solid #7f4d00;
+  outline-offset: 2px;
+}
+ul {
+  padding-left: 1.25rem;
+}
+li {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+li button {
+  margin-left: 0.5rem;
+  color: #2b472c;
+  background: white;
+}
+#feedback {
+  font-weight: 600;
+}

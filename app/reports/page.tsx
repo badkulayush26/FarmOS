@@ -53,6 +53,10 @@ export default async function ReportsPage({ searchParams: routeSearchParams }: {
           <p className="text-sm text-farm-on-surface-variant mt-1">
             Money follows the payment date. Finished work follows the completion date. Figures reflect recorded payments and receipts.
           </p>
+          <Link href="/reports/field-margin"
+            className="mt-3 inline-flex min-h-10 items-center rounded-lg border border-farm-outline-variant px-4 text-sm font-semibold text-farm-primary hover:bg-farm-surface-container">
+            Field-season margin statement
+          </Link>
           {activeSeason && (
             <nav aria-label="Report period" className="mt-md flex gap-4 text-sm font-semibold">
               <Link href="/reports" aria-current={season ? 'page' : undefined}

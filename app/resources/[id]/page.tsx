@@ -3,20 +3,28 @@ import { notFound } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
 import { EmptyState } from '@/components/kit';
 import { formatDate, formatNumber } from '@/lib/constants';
-import { formatFuelCost } from '@/lib/machinery';
-import { getMachine, getMachineFieldJobs, getMachineFills, getMachinerySummaries } from '@/lib/machinery-queries';
+import { formatFuelCost, machineOwnershipLabels } from '@/lib/machinery';
+import {
+  getMachine, getMachineFieldJobs, getMachineFills, getMachineJobCosts, getMachineryCostSummaries, getMachinerySummaries,
+} from '@/lib/machinery-queries';
 import { requireMembership } from '@/lib/queries';
 import { MachineFuelMetrics } from '../machine-fuel-metrics';
 import { MachineActions } from './machine-actions';
+import { MachineJobCosts } from './machine-job-costs';
 
 export const dynamic = 'force-dynamic';
+
+function parsePage(value: string | string[] | undefined) {
+  const page = Number(value);
+  return typeof value === 'string' && Number.isInteger(page) && page > 0 && page < 1_000_000 ? page : 1;
+}
 
 export default async function MachinePage({
   params: routeParams,
   searchParams: routeSearchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; jobs?: string | string[] }>;
 }) {
   const [params, searchParams] = await Promise.all([routeParams, routeSearchParams]);
   const membership = await requireMembership();
@@ -24,15 +32,15 @@ export default async function MachinePage({
   const machine = await getMachine(orgId, params.id);
   if (!machine) notFound();
 
-  const requestedPage = Number(searchParams.page);
-  const page = Number.isInteger(requestedPage) && requestedPage > 0 && requestedPage < 1_000_000
-    ? requestedPage
-    : 1;
+  const page = parsePage(searchParams.page);
+  const jobsPage = parsePage(searchParams.jobs);
   const canEdit = ['owner', 'manager', 'supervisor'].includes(membership.role);
-  const [[summary], { fills, hasMore }, fieldJobs] = await Promise.all([
+  const [[summary], [costs], { fills, hasMore }, fieldJobs, { jobs, hasMore: hasMoreJobs }] = await Promise.all([
     getMachinerySummaries(orgId, machine.id),
+    getMachineryCostSummaries(orgId, machine.id),
     getMachineFills(machine, page),
     canEdit ? getMachineFieldJobs(machine) : [],
+    getMachineJobCosts(machine, jobsPage),
   ]);
   const detailPath = `/resources/${machine.id}`;
 
@@ -47,7 +55,9 @@ export default async function MachinePage({
         <div className="my-lg flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-3xl font-bold tracking-tight">{machine.name}</h2>
-            <p className="mt-1 text-sm text-farm-on-surface-variant">Fuel and service</p>
+            {machine.ownership && (
+              <p className="mt-1 text-sm text-farm-on-surface-variant">{machineOwnershipLabels[machine.ownership]}</p>
+            )}
           </div>
           {canEdit && (
             <MachineActions
@@ -59,7 +69,17 @@ export default async function MachinePage({
           )}
         </div>
 
-        <MachineFuelMetrics summary={summary} />
+        <MachineFuelMetrics summary={summary} costs={costs} />
+
+        <MachineJobCosts
+          resourceId={machine.id}
+          defaultOwnership={machine.ownership ?? null}
+          jobs={jobs}
+          fieldJobs={fieldJobs}
+          canEdit={canEdit}
+          previousPage={jobsPage > 1 ? `${detailPath}?page=${page}&jobs=${jobsPage - 1}#machine-job-costs` : undefined}
+          nextPage={hasMoreJobs ? `${detailPath}?page=${page}&jobs=${jobsPage + 1}#machine-job-costs` : undefined}
+        />
 
         <section className="mt-xl space-y-3" aria-labelledby="fuel-history">
           <h3 id="fuel-history" className="text-lg font-bold">Diesel fill history</h3>
@@ -104,8 +124,8 @@ export default async function MachinePage({
 
           {(page > 1 || hasMore) && (
             <nav aria-label="Diesel fill pages" className="flex justify-end gap-4 text-sm font-bold text-farm-primary">
-              {page > 1 && <Link href={`${detailPath}?page=${page - 1}`}>Newer fills</Link>}
-              {hasMore && <Link href={`${detailPath}?page=${page + 1}`}>Older fills</Link>}
+              {page > 1 && <Link href={`${detailPath}?page=${page - 1}&jobs=${jobsPage}#fuel-history`}>Newer fills</Link>}
+              {hasMore && <Link href={`${detailPath}?page=${page + 1}&jobs=${jobsPage}#fuel-history`}>Older fills</Link>}
             </nav>
           )}
         </section>

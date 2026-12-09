@@ -16,6 +16,8 @@ export const navigationItems = [
   { label: 'Ask FarmOS', icon: 'chat', href: '/ask' },
   { label: 'Workers', icon: 'group', href: '/team' },
   { label: 'Rewards', icon: 'redeem', href: '/rewards' },
+  { label: 'Sponsored offers', icon: 'local_offer', href: '/offers' },
+  { label: 'Farm workspaces', icon: 'switch_account', href: '/workspaces' },
   { label: 'Settings', icon: 'settings', href: '/settings' },
 ];
 

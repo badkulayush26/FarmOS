@@ -1,11 +1,15 @@
 import { AppShell } from '@/components/layout/app-shell';
+import Link from 'next/link';
 import { requireMembership } from '@/lib/queries';
+import { releaseFeatureEnabled, requireReleaseFeature } from '@/lib/release-features';
 import { AskForm } from './ask-form';
 
 export const dynamic = 'force-dynamic';
 
 export default async function AskPage() {
+  await requireReleaseFeature('ask_farmos');
   const membership = await requireMembership();
+  const reviewedGuidance = await releaseFeatureEnabled('reviewed_guidance');
   return (
     <AppShell membership={membership}>
       <section className="mx-auto w-full max-w-2xl p-gutter">
@@ -14,6 +18,11 @@ export default async function AskPage() {
           Ask about your recorded seasonal expenses, wages due or diesel fills.
         </p>
         <AskForm />
+        {reviewedGuidance && (
+          <Link href="/ask/observations" className="mt-6 inline-block font-semibold text-farm-primary underline">
+            Crop observations and expert review
+          </Link>
+        )}
       </section>
     </AppShell>
   );

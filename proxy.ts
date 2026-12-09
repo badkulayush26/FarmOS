@@ -12,6 +12,15 @@ export async function proxy(request: NextRequest) {
   if (skipPrefixes.some((prefix) => pathname.startsWith(prefix))) {
     return NextResponse.next();
   }
+  if (pathname === '/offline-entry.html') {
+    try {
+      const supabase = createSupabaseMiddlewareClient(request, NextResponse.next());
+      const { data } = await supabase.rpc('release_feature_enabled', { p_feature: 'offline_entry' });
+      return data === true ? NextResponse.next() : new NextResponse('Not found', { status: 404 });
+    } catch {
+      return new NextResponse('Not found', { status: 404 });
+    }
+  }
   if (pathname.includes('.')) {
     return NextResponse.next();
   }

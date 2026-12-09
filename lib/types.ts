@@ -101,6 +101,7 @@ export type Resource = {
   farm_id: string | null;
   name: string;
   category: ResourceCategory;
+  ownership?: 'owned' | 'hired' | null;
   status: ResourceStatus;
   location: string | null;
   operator_worker_id: string | null;

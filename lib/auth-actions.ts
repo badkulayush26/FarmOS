@@ -2,6 +2,7 @@
 
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 import { createSupabaseActionClient } from '@/lib/supabase-server';
 
 /*
@@ -11,6 +12,7 @@ import { createSupabaseActionClient } from '@/lib/supabase-server';
 export async function signOutAction() {
   const supabase = await createSupabaseActionClient();
   await supabase.auth.signOut();
+  (await cookies()).delete('farmos-offline-paired');
   revalidatePath('/', 'layout');
   redirect('/auth');
 }

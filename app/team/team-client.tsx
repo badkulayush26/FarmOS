@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { saveWorkerAction } from '@/lib/actions';
@@ -72,6 +74,7 @@ export function TeamClient({
   canEdit: boolean;
   canPay: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -186,6 +189,7 @@ export function TeamClient({
     if (!draft) return;
     run(
       () => saveWorkerAction({
+        expectedOrganization,
         id: draft.id,
         name: draft.name,
         role: draft.role,

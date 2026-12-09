@@ -1,5 +1,7 @@
 'use client';
 
+import { useWorkspaceScope } from '@/components/layout/workspace-scope';
+
 import Link from 'next/link';
 import { useState } from 'react';
 import { saveBudgetAction, saveTransactionAction } from '@/lib/actions';
@@ -36,6 +38,7 @@ export function FinanceClient({
   canEdit: boolean;
   canSetBudget: boolean;
 }) {
+  const expectedOrganization = useWorkspaceScope();
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
@@ -125,6 +128,7 @@ export function FinanceClient({
     if (!Number(amount)) return;
     run(
       () => saveTransactionAction({
+        expectedOrganization,
         kind, category, amount: Number(amount), party,
         fieldId: fieldId || null, occurredOn, notes,
       }),
@@ -145,6 +149,7 @@ export function FinanceClient({
     if (!budgetForm || budgetForm.amount === '' || Number(budgetForm.amount) < 0) return;
     run(
       () => saveBudgetAction({
+        expectedOrganization,
         category: budgetForm.category,
         plannedAmount: Number(budgetForm.amount),
       }),
@@ -340,6 +345,9 @@ export function FinanceClient({
           <div className="px-lg py-md border-b border-farm-outline-variant/20 bg-farm-surface-container-low/30">
             <h3 className="text-base font-bold text-farm-on-surface">Cost of each field</h3>
             <p className="text-[11px] text-farm-outline">Open a field to see its recorded income, expenses and entries</p>
+            <Link href="/reports/field-margin" className="mt-2 inline-flex min-h-10 items-center text-sm font-semibold text-farm-primary hover:underline">
+              Field-season margin statement
+            </Link>
           </div>
 
           {fieldCosts.length === 0 ? (

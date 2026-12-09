@@ -1,7 +1,7 @@
 import { formatNumber } from '@/lib/constants';
-import { formatFuelCost, type MachineSummary } from '@/lib/machinery';
+import { formatFuelCost, type MachineCostSummary, type MachineSummary } from '@/lib/machinery';
 
-export function MachineFuelMetrics({ summary }: { summary?: MachineSummary }) {
+export function MachineFuelMetrics({ summary, costs }: { summary?: MachineSummary; costs?: MachineCostSummary }) {
   if (!summary) return null;
   const serviceHour = summary.next_service_hour;
   const serviceDue = serviceHour !== null && summary.latest_meter !== null && summary.latest_meter >= serviceHour;
@@ -34,6 +34,22 @@ export function MachineFuelMetrics({ summary }: { summary?: MachineSummary }) {
         {serviceHour === null ? 'Service reminder unset' : `Service due at ${formatNumber(serviceHour)} h`}
         {serviceDue && ' (due now)'}
       </p>
+      {costs && (
+        <dl className="grid grid-cols-3 gap-2 border-t border-farm-outline-variant/30 pt-2">
+          <div>
+            <dt className="text-xs text-farm-outline">Job cost / hour</dt>
+            <dd className="font-semibold break-words">{formatFuelCost(costs.cost_per_hour)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-farm-outline">Job cost / acre</dt>
+            <dd className="font-semibold break-words">{formatFuelCost(costs.cost_per_acre)}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-farm-outline">Recorded rental</dt>
+            <dd className="font-semibold break-words">{formatFuelCost(costs.rental_charges)}</dd>
+          </div>
+        </dl>
+      )}
     </div>
   );
 }

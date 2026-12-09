@@ -16,7 +16,7 @@ export function formatFinanceDate(date: string) {
   return financeDate.format(new Date(`${date}T00:00:00Z`));
 }
 
-export function financePeriodLabel(season: Season | null) {
+export function financePeriodLabel(season: Pick<Season, 'name' | 'start_date' | 'end_date'> | null) {
   if (!season) return 'All time';
   const start = formatFinanceDate(season.start_date);
   return season.end_date

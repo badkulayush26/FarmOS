@@ -1,3 +1,4 @@
+import type { FieldSeasonStatement } from './finance-statement';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
 import type { ActivityType, FieldWithCrop, Season, Transaction, TransactionKind } from '@/lib/types';
 
@@ -75,4 +76,15 @@ export async function getFinanceFields(orgId: string, seasonId?: string) {
   });
   if (error) throw new Error(`Unable to load reporting fields: ${error.message}`);
   return data as FinanceField[];
+}
+
+export async function getFieldSeasonStatement(orgId: string, seasonId: string, asOf: string) {
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.rpc('finance_field_season_statement', {
+    p_organization_id: orgId,
+    p_season_id: seasonId,
+    p_as_of: asOf,
+  });
+  if (error) throw new Error(`Unable to load the field-season statement: ${error.message}`);
+  return data as FieldSeasonStatement | null;
 }
