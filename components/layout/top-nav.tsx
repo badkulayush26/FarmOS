@@ -20,7 +20,7 @@ export function TopNav({ membership }: { membership: Membership }) {
   const initials = label.slice(0, 2).toUpperCase();
 
   return (
-    <header className="sticky top-0 w-full z-40 bg-farm-surface/90 backdrop-blur-md border-b border-farm-outline-variant/20 flex justify-between items-center h-16 px-gutter pl-16 md:pl-gutter">
+    <header className="sticky top-0 w-full z-40 bg-farm-surface/90 backdrop-blur-md border-b border-farm-outline-variant/20 flex justify-between items-center gap-2 h-16 pr-2 sm:pr-gutter pl-16 md:pl-gutter">
       <div className="min-w-0">
         <p className="text-sm font-bold text-farm-on-surface truncate">{label}</p>
         <p className="text-[11px] text-farm-outline truncate">
@@ -29,7 +29,7 @@ export function TopNav({ membership }: { membership: Membership }) {
         </p>
       </div>
 
-      <div className="flex items-center gap-sm shrink-0">
+      <div className="flex items-center gap-2 sm:gap-sm shrink-0">
         <Link
           href="/planner"
           className="hidden sm:inline-flex items-center gap-2 bg-farm-primary text-white px-4 py-2 rounded-lg text-xs font-bold hover:brightness-110 transition-all"
@@ -51,7 +51,7 @@ export function TopNav({ membership }: { membership: Membership }) {
           {menuOpen && (
             <>
               <button
-                aria-label="Close menu"
+                aria-label={t('Close menu')}
                 className="fixed inset-0 z-40 cursor-default"
                 onClick={() => setMenuOpen(false)}
               />
@@ -66,7 +66,7 @@ export function TopNav({ membership }: { membership: Membership }) {
                   className="w-full flex items-center gap-3 px-4 py-3 text-sm text-farm-on-surface hover:bg-farm-surface-container transition-colors"
                 >
                   <span className="material-symbols-outlined text-[18px]">settings</span>
-                  Settings
+                  {t('Settings')}
                 </Link>
                 <form action={signOutAction}>
                   <button
@@ -74,7 +74,7 @@ export function TopNav({ membership }: { membership: Membership }) {
                     className="w-full flex items-center gap-3 px-4 py-3 text-sm text-red-600 hover:bg-red-50 transition-colors border-t border-farm-outline-variant/20"
                   >
                     <span className="material-symbols-outlined text-[18px]">logout</span>
-                    Sign out
+                    {t('Sign out')}
                   </button>
                 </form>
               </div>

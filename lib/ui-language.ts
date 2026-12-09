@@ -3,6 +3,46 @@
 import { useAdoptionLanguage } from '@/lib/adoption-language';
 
 const hindi: Readonly<Record<string, string>> = {
+  "Farm Operations Hub": "खेत का कामकाज",
+  "Today at": "आज का काम",
+  "Schedule view": "काम की समय-सारणी",
+  "Daily farm records": "खेत का रोज़ का रिकॉर्ड",
+  "Attendance": "हाज़िरी",
+  "Field work": "खेत का काम",
+  "Harvest entry": "फसल की एंट्री",
+  "Total land": "कुल ज़मीन",
+  "Sown this season": "इस मौसम में बुवाई",
+  "Workers present": "हाज़िर मज़दूर",
+  "Machines": "मशीनें",
+  "Planner": "काम की योजना",
+  "Pending": "बाकी",
+  "Done": "पूरे",
+  "Nothing pending today.": "आज कोई काम बाकी नहीं है।",
+  "View all operations": "सभी काम देखें",
+  "Recent operational updates": "हाल में पूरे हुए काम",
+  "Nothing finished yet.": "अभी कोई काम पूरा नहीं हुआ है।",
+  "Current season": "मौजूदा मौसम",
+  "No season set": "अभी कोई मौसम तय नहीं है",
+  "Finance totals unavailable": "खर्च और आमदनी का हिसाब उपलब्ध नहीं है",
+  "All clear": "सब ठीक है",
+  "Yield performance": "उपज का हिसाब",
+  "Overdue": "समय निकल गया",
+  "acres": "एकड़",
+  "mapped": "दर्ज",
+  "total": "कुल",
+  "jobs": "काम",
+  "Set up your farm in Settings": "सेटिंग्स में अपना खेत सेट करें",
+  "Let’s get your farm set up": "अपने खेत की जानकारी दर्ज करें",
+  "Add your fields": "अपने खेत जोड़ें",
+  "Add your workers": "अपने मज़दूर जोड़ें",
+  "Record your work": "अपना काम दर्ज करें",
+  "Three short steps. You can do them in any order, and change anything later.": "तीन छोटे कदम। इन्हें किसी भी क्रम में करें और बाद में बदलें।",
+  "Each piece of land, with its area and crop.": "हर खेत का रकबा और फसल दर्ज करें।",
+  "Permanent staff and daily labour.": "स्थायी कर्मचारी और दिहाड़ी मज़दूर दर्ज करें।",
+  "Ploughing, sowing, spraying, irrigation.": "जुताई, बुवाई, छिड़काव और सिंचाई दर्ज करें।",
+  "paid": "भुगतान किया",
+  "received": "प्राप्त हुआ",
+  "Recorded cash balance": "दर्ज नकद शेष",
   Dashboard: 'आज का हिसाब',
   Operations: 'खेत का काम',
   Fields: 'खेत',
@@ -160,4 +200,8 @@ const hindi: Readonly<Record<string, string>> = {
 export function useUiText() {
   const language = useAdoptionLanguage();
   return (text: string) => language === 'hi' && Object.hasOwn(hindi, text) ? hindi[text] : text;
+}
+
+export function UiText({ children }: { children: string }) {
+  return useUiText()(children);
 }

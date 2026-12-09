@@ -167,7 +167,7 @@ export function FinanceClient({
   ];
 
   return (
-    <div className="p-gutter max-w-[1600px] mx-auto w-full">
+    <div className="p-4 sm:p-gutter max-w-[1600px] mx-auto w-full">
       <Toast message={toast?.message ?? null} tone={toast?.tone} onDone={clear} />
 
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-lg">
@@ -205,11 +205,11 @@ export function FinanceClient({
             className={viewingAll ? 'text-farm-primary underline' : 'text-farm-outline hover:underline'}>All time</Link>
         </div>
       )}
-      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between mb-lg">
-        <nav aria-label="Money views" className="inline-flex items-center gap-1 bg-farm-surface-container-low p-1 rounded-xl border border-farm-outline-variant/40 shadow-sm overflow-x-auto">
+      <div className="flex flex-wrap gap-3 items-start sm:items-center justify-between mb-lg">
+        <nav aria-label="Money views" className="flex max-w-full min-w-0 flex-wrap items-center gap-1 bg-farm-surface-container-low p-1 rounded-xl border border-farm-outline-variant/40 shadow-sm">
           {tabs.filter(({ id }) => id !== 'budget' || season).map(({ id, label }) => (
             <Link key={id} href={financeUrl(id)} aria-current={tab === id ? 'page' : undefined}
-              className={`px-4 py-2 text-xs font-bold rounded-lg whitespace-nowrap ${tab === id
+              className={`flex min-h-11 items-center px-2 sm:px-4 text-xs font-bold rounded-lg whitespace-nowrap ${tab === id
                 ? 'bg-white shadow-sm text-farm-primary'
                 : 'text-farm-on-surface-variant hover:bg-farm-surface-container-high/50'}`}>
               {label}
@@ -239,11 +239,11 @@ export function FinanceClient({
       {/* ── Summary ── */}
       {tab === 'summary' && (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-md mb-xl">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-md mb-xl">
             {kpis.map((k) => (
-              <div key={k.label} className="bg-white p-lg rounded-xl border border-farm-outline-variant/30">
+              <div key={k.label} className="min-w-0 bg-white p-3 sm:p-lg rounded-xl border border-farm-outline-variant/30">
                 <span className="text-xs text-farm-outline uppercase tracking-wider font-medium">{k.label}</span>
-                <p className={`text-[28px] font-bold mt-1 ${k.tone}`}>{k.value}</p>
+                <p className={`text-lg sm:text-2xl font-bold mt-1 [overflow-wrap:anywhere] ${k.tone}`}>{k.value}</p>
                 <p className="text-[12px] text-farm-outline mt-1">{k.note}</p>
               </div>
             ))}

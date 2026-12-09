@@ -270,11 +270,11 @@ export function PlannerClient({
   }
 
   return (
-    <div className="p-8 flex-1 min-h-[calc(100vh-64px)] flex flex-col gap-6 relative">
+    <div className="p-4 sm:p-8 min-w-0 flex-1 min-h-[calc(100dvh-64px)] flex flex-col gap-6 relative">
       <Toast message={toast?.message ?? null} tone={toast?.tone} onDone={clear} />
 
       {/* Header & view switcher */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
         <div>
           <nav className="flex items-center gap-1.5 text-farm-outline text-xs uppercase tracking-widest mb-1">
             <span>Operations</span>
@@ -289,22 +289,23 @@ export function PlannerClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="relative">
+        <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="relative min-w-0">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-farm-outline">search</span>
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search jobs, fields, machines…"
-              className="w-56 bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 pl-9 pr-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm"
+              className="w-full sm:w-56 bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 pl-9 pr-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm"
             />
           </div>
-          <div className="flex items-center bg-farm-surface-container-low p-1 rounded-xl border border-farm-outline-variant/40 shadow-sm">
+          <div className="grid grid-cols-4 sm:inline-grid items-center bg-farm-surface-container-low p-1 rounded-xl border border-farm-outline-variant/40 shadow-sm">
             {(['calendar', 'timeline', 'kanban', 'list'] as ViewMode[]).map((m) => (
               <button
                 key={m}
                 onClick={() => setView(m)}
-                className={`px-4 py-2 text-xs font-bold rounded-lg capitalize transition-all ${
+                aria-pressed={view === m}
+                className={`min-h-11 px-1 sm:px-4 text-xs font-bold rounded-lg capitalize transition-all ${
                   view === m
                     ? 'bg-white shadow-sm text-farm-primary'
                     : 'text-farm-on-surface-variant hover:text-farm-on-surface hover:bg-farm-surface-container-high/50'
@@ -449,7 +450,7 @@ export function PlannerClient({
               </Field>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <Field label="Date">
                 <Input
                   type="date"
@@ -617,7 +618,7 @@ function CalendarView({
   return (
     <div className="space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
           <h3 className="text-2xl font-bold text-farm-on-surface tracking-tight">{monthName}</h3>
           <div className="flex items-center gap-1">
             <button
@@ -647,7 +648,7 @@ function CalendarView({
           </button>
         </div>
 
-        <div className="flex items-center gap-3 px-3 py-1.5 bg-white border border-farm-outline-variant/30 rounded-xl shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 px-3 py-1.5 bg-white border border-farm-outline-variant/30 rounded-xl shadow-sm">
           {legend.map((l) => (
             <div key={l.label} className="flex items-center gap-1.5">
               <span className={`w-3 h-3 rounded-full ${l.cls}`} />
@@ -657,7 +658,7 @@ function CalendarView({
         </div>
       </div>
 
-      <div className="bg-white border border-farm-outline-variant/30 rounded-2xl overflow-hidden shadow-sm flex flex-col min-h-[680px]">
+      <div className="bg-white border border-farm-outline-variant/30 rounded-2xl overflow-hidden shadow-sm flex flex-col min-h-[350px] sm:min-h-[680px]">
         <div className="grid grid-cols-7 border-b border-farm-outline-variant/20 bg-farm-surface-container-low/50">
           {daysHeader.map((d) => (
             <div key={d} className="py-2.5 text-center text-xs font-bold text-farm-on-surface-variant uppercase tracking-wider border-r last:border-r-0 border-farm-outline-variant/20">
@@ -668,7 +669,7 @@ function CalendarView({
 
         <div className="grid grid-cols-7 flex-1 auto-rows-fr">
           {Array.from({ length: firstWeekday }).map((_, i) => (
-            <div key={`pad-${i}`} className="p-3 border-r border-b border-farm-outline-variant/10 bg-farm-surface-bright/50 text-farm-outline-variant/40 select-none">
+            <div key={`pad-${i}`} className="p-1 sm:p-3 border-r border-b border-farm-outline-variant/10 bg-farm-surface-bright/50 text-farm-outline-variant/40 select-none">
               <span className="text-xs font-mono">{daysInPrev - firstWeekday + i + 1}</span>
             </div>
           ))}
@@ -684,7 +685,7 @@ function CalendarView({
               <div
                 key={dayNum}
                 onClick={() => { setSelectedDate(dateStr); if (canEdit) onDayClick(dateStr); }}
-                className={`p-2.5 border-r border-b border-farm-outline-variant/20 relative transition-all group hover:bg-farm-surface-container-low/40 ${
+                className={`min-w-0 overflow-hidden p-1 sm:p-2.5 border-r border-b border-farm-outline-variant/20 relative transition-all group hover:bg-farm-surface-container-low/40 ${
                   canEdit ? 'cursor-pointer' : ''
                 } ${isSelected ? 'bg-farm-primary/5 ring-1 ring-inset ring-farm-primary/30' : isToday ? 'bg-farm-surface-container-high/20' : ''}`}
               >
@@ -701,7 +702,12 @@ function CalendarView({
                   )}
                 </div>
 
-                <div className="space-y-1 mt-1">
+                {dayOps.length > 0 && (
+                  <span className="mt-1 block text-[10px] font-bold text-farm-primary sm:hidden" aria-label={`${dayOps.length} jobs`}>
+                    {dayOps.length}
+                  </span>
+                )}
+                <div className="hidden space-y-1 mt-1 sm:block">
                   {dayOps.slice(0, 4).map((op) => {
                     const badge = typeBadge[op.type];
                     return (
@@ -783,15 +789,15 @@ function TimelineView({
       </div>
 
       <div className="bg-white border border-farm-outline-variant/30 rounded-2xl overflow-hidden shadow-sm flex">
-        <div className="w-64 border-r border-farm-outline-variant/30 shrink-0 bg-white">
+        <div className="w-24 sm:w-48 xl:w-64 border-r border-farm-outline-variant/30 shrink-0 bg-white">
           <div className="h-12 border-b border-farm-outline-variant/30 flex items-center px-4 bg-farm-surface-container-low font-bold text-xs text-farm-outline uppercase tracking-wider">
             Machines
           </div>
           <div className="divide-y divide-farm-outline-variant/10">
             {resources.map((r) => (
-              <div key={r.id} className="h-20 flex items-center px-4 hover:bg-farm-surface-container-low/30 transition-colors">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-farm-primary/10 text-farm-primary flex items-center justify-center shrink-0">
+              <div key={r.id} className="h-20 flex items-center px-2 sm:px-4 hover:bg-farm-surface-container-low/30 transition-colors">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="hidden sm:flex w-9 h-9 rounded-lg bg-farm-primary/10 text-farm-primary items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[20px]">
                       {r.category === 'tractor' ? 'agriculture'
                         : r.category === 'irrigation' ? 'water_drop'
@@ -814,7 +820,7 @@ function TimelineView({
           </div>
         </div>
 
-        <div className="flex-1 overflow-x-auto relative bg-farm-surface/40">
+        <div className="min-w-0 flex-1 overflow-x-auto relative bg-farm-surface/40">
           <div className="h-12 border-b border-farm-outline-variant/30 flex items-center bg-farm-surface-container-low" style={{ minWidth: '1700px' }}>
             {timeSlots.map((slot) => (
               <div key={slot} className="w-[100px] text-center border-r border-farm-outline-variant/20 text-xs font-bold text-farm-outline font-mono">
@@ -900,7 +906,7 @@ function KanbanView({
   canEdit: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
       {boardColumns.map((col) => {
         const colOps = ops.filter((o) => o.board === col.status);
         return (

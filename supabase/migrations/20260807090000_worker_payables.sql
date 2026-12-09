@@ -11,7 +11,7 @@ ALTER TABLE attendance ADD CONSTRAINT attendance_worker_org_fkey
 
 -- Both writes take the same worker lock. A payment therefore sees any
 -- attendance or settlement that finished before it acquired the lock.
-REVOKE INSERT, UPDATE FROM authenticated ON attendance;
+REVOKE INSERT, UPDATE ON TABLE attendance FROM authenticated;
 DROP POLICY attendance_insert ON attendance;
 DROP POLICY attendance_update ON attendance;
 

@@ -194,7 +194,8 @@ export function FieldsClient({
           {visible.map((field) => (
             <div
               key={field.id}
-              className="bg-white rounded-2xl border border-farm-outline-variant/30 shadow-sm p-lg flex flex-col gap-3"
+              id={`field-${field.id}`}
+              className="scroll-mt-20 bg-white rounded-2xl border border-farm-outline-variant/30 shadow-sm p-lg flex flex-col gap-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

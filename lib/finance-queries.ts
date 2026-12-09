@@ -38,7 +38,7 @@ export async function getFinanceSummary(orgId: string, period?: FinancePeriod, b
     ...periodArgs(orgId, period),
     p_breakdown: breakdown,
   });
-  if (error) throw new Error(`Unable to load recorded money totals: ${error.message}`);
+  if (error) throw new Error(`Unable to load recorded money totals: ${error.message}`, { cause: error });
   return data as FinanceSummary | FinanceTotals;
 }
 

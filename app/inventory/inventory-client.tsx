@@ -306,18 +306,18 @@ export function InventoryClient({
       </div>
 
       {/* Tabs + filters */}
-      <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between mb-lg">
+      <div className="flex min-w-0 flex-wrap gap-3 items-start justify-between mb-lg">
         <TabBar tabs={tabs} active={tab} onChange={setTab} />
-        <div className="flex gap-2 w-full sm:w-auto">
-          <div className="relative flex-1 sm:flex-none">
+        <div className="flex min-w-0 w-full gap-2 xl:w-auto">
+          <div className="relative min-w-0 flex-1 xl:flex-none">
             <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[18px] text-farm-outline">search</span>
             <input value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Search stock…"
-              className="w-full sm:w-56 bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 pl-9 pr-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm" />
+              className="w-full xl:w-56 bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 pl-9 pr-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm" />
           </div>
           {warehouses.length > 1 && (
             <select value={warehouseFilter} onChange={(e) => setWarehouseFilter(e.target.value)}
-              className="bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 px-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm">
+              className="max-w-[45%] bg-white border border-farm-outline-variant/40 rounded-xl text-sm py-2 px-3 focus:ring-1 focus:ring-farm-primary outline-none shadow-sm">
               <option value="all">All stores</option>
               {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
             </select>

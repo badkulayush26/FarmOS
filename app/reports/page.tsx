@@ -44,7 +44,7 @@ export default async function ReportsPage({ searchParams: routeSearchParams }: {
 
   return (
     <AppShell membership={membership}>
-      <div className="p-gutter max-w-[1600px] mx-auto w-full">
+      <div className="p-4 sm:p-gutter max-w-[1600px] mx-auto w-full">
         <div className="mb-xl">
           <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
             {financePeriodLabel(season)}
@@ -75,7 +75,7 @@ export default async function ReportsPage({ searchParams: routeSearchParams }: {
           />
         ) : (
           <>
-            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-md mb-xl">
+            <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3 sm:gap-md mb-xl">
               <StatCard
                 label="Jobs finished"
                 value={jobsFinished}

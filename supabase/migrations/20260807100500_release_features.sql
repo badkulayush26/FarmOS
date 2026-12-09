@@ -5,6 +5,7 @@ CREATE TABLE farmos_private.release_features (
   feature text PRIMARY KEY,
   enabled boolean NOT NULL
 );
+ALTER TABLE farmos_private.release_features ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO farmos_private.release_features (feature, enabled) VALUES
   ('ask_farmos', true),

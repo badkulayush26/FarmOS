@@ -6,6 +6,7 @@ import {
   getTodayAttendance, getWorkers,
 } from '@/lib/queries';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { UiText } from '@/lib/ui-language';
 import { farmDate } from '@/lib/farm-date';
 import { getFinanceSummary } from '@/lib/finance-queries';
 import {
@@ -29,10 +30,10 @@ const typeIcon: Record<string, string> = {
 };
 
 const dailyLinks = [
-  { href: '/team', title: 'हाज़िरी', subtitle: 'Attendance', icon: 'groups' },
-  { href: '/finance', title: 'खर्च और आमदनी', subtitle: 'Money', icon: 'account_balance_wallet' },
-  { href: '/planner', title: 'खेत का काम', subtitle: 'Field work', icon: 'assignment' },
-  { href: '/harvest', title: 'फसल की एंट्री', subtitle: 'Harvest', icon: 'agriculture' },
+  { href: '/team', title: 'Attendance', icon: 'groups' },
+  { href: '/finance', title: 'Money', icon: 'account_balance_wallet' },
+  { href: '/planner', title: 'Field work', icon: 'assignment' },
+  { href: '/harvest', title: 'Harvest entry', icon: 'agriculture' },
 ];
 
 export default async function DashboardPage() {
@@ -52,7 +53,13 @@ export default async function DashboardPage() {
       getWorkers(orgId),
       getTodayAttendance(orgId),
       getInventory(orgId),
-      getFinanceSummary(orgId, membership.activeSeason),
+      getFinanceSummary(orgId, membership.activeSeason).catch((error: unknown) => {
+        if (error instanceof Error && typeof error.cause === 'object' && error.cause !== null
+          && 'code' in error.cause && error.cause.code === 'PGRST202') {
+          return null;
+        }
+        throw error;
+      }),
       getResources(orgId),
     ]);
 
@@ -81,9 +88,6 @@ export default async function DashboardPage() {
   const present = attendance.filter(
     (a) => a.status === 'present' || a.status === 'half_day'
   ).length;
-
-  const spent = finance.expense;
-  const earned = finance.revenue;
 
   // Diesel is tracked as a normal stock item; surface it on its own because
   // it is the line farmers watch most closely.
@@ -140,11 +144,11 @@ export default async function DashboardPage() {
   if (isEmpty) {
     return (
       <AppShell membership={membership}>
-        <div className="p-gutter max-w-[1600px] mx-auto w-full">
+        <div className="p-4 sm:p-gutter max-w-[1600px] mx-auto w-full">
           <div className="bg-white rounded-2xl border border-farm-outline-variant/30 p-8 mt-8">
-            <h3 className="text-xl font-bold mb-2">Let&apos;s get your farm set up</h3>
+            <h3 className="text-xl font-bold mb-2"><UiText>Let’s get your farm set up</UiText></h3>
             <p className="text-sm text-farm-outline mb-6">
-              Three short steps. You can do them in any order, and change anything later.
+              <UiText>Three short steps. You can do them in any order, and change anything later.</UiText>
             </p>
             <div className="grid gap-3 sm:grid-cols-3">
               {[
@@ -158,8 +162,8 @@ export default async function DashboardPage() {
                     <span className="w-6 h-6 rounded-full bg-farm-primary text-white text-xs font-bold flex items-center justify-center">{i + 1}</span>
                     <span className="material-symbols-outlined text-farm-primary">{step.icon}</span>
                   </div>
-                  <p className="font-bold text-sm">{step.title}</p>
-                  <p className="text-xs text-farm-outline mt-1">{step.body}</p>
+                  <p className="font-bold text-sm"><UiText>{step.title}</UiText></p>
+                  <p className="text-xs text-farm-outline mt-1"><UiText>{step.body}</UiText></p>
                 </Link>
               ))}
             </div>
@@ -171,29 +175,29 @@ export default async function DashboardPage() {
 
   return (
     <AppShell membership={membership}>
-      <div className="p-gutter max-w-[1600px] mx-auto min-h-screen w-full">
+      <div className="p-4 sm:p-gutter max-w-[1600px] mx-auto min-h-screen w-full">
         {/* Header */}
-        <div className="flex flex-col md:flex-row justify-between items-end mb-xl animate-slide-up">
+        <div className="flex flex-col items-start justify-between md:flex-row md:items-end mb-xl animate-slide-up">
           <div>
             <p className="text-xs font-bold text-farm-primary uppercase tracking-widest mb-xs">
-              Today at {membership.farm?.name ?? membership.organization.name}
+              <UiText>Today at</UiText> {membership.farm?.name ?? membership.organization.name}
             </p>
-            <h2 className="text-4xl font-bold text-farm-on-surface tracking-tight">
-              Farm Operations Hub
+            <h2 className="text-3xl sm:text-4xl font-bold text-farm-on-surface tracking-tight">
+              <UiText>Farm Operations Hub</UiText>
             </h2>
             <p className="text-sm text-farm-on-surface-variant mt-2">
               {[
                 membership.farm?.village,
                 membership.farm?.district,
                 membership.activeSeason?.name,
-              ].filter(Boolean).join(' • ') || 'Set up your farm in Settings'}
+              ].filter(Boolean).join(' • ') || <UiText>Set up your farm in Settings</UiText>}
             </p>
           </div>
           <div className="flex gap-sm mt-md md:mt-0">
             <Link href="/planner"
               className="flex items-center gap-2 bg-white border border-farm-outline-variant hover:bg-farm-surface-container-low px-lg py-md rounded-lg text-xs font-bold transition-all">
               <span className="material-symbols-outlined text-[20px]">calendar_today</span>
-              Schedule view
+              <UiText>Schedule view</UiText>
             </Link>
             <Link href="/planner"
               className="flex items-center gap-2 bg-farm-primary text-white hover:bg-farm-primary-container px-lg py-md rounded-lg text-xs font-bold shadow-sm transition-all">
@@ -204,7 +208,7 @@ export default async function DashboardPage() {
         </div>
 
         <nav aria-label="Daily farm records" className="mb-xl grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {dailyLinks.map(({ href, title, subtitle, icon }) => (
+          {dailyLinks.map(({ href, title, icon }) => (
             <Link
               key={href}
               href={href}
@@ -212,25 +216,24 @@ export default async function DashboardPage() {
             >
               <span aria-hidden="true" className="material-symbols-outlined text-farm-primary">{icon}</span>
               <span className="min-w-0">
-                <span lang="hi" className="block text-sm font-bold text-farm-on-surface">{title}</span>
-                <span className="block text-xs text-farm-on-surface-variant">{subtitle}</span>
+                <span className="block text-sm font-bold text-farm-on-surface"><UiText>{title}</UiText></span>
               </span>
             </Link>
           ))}
         </nav>
 
         {/* KPIs */}
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-md mb-xl">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-md mb-xl">
           {kpis.map((kpi, i) => (
             <div key={kpi.label}
-              className="bg-white p-lg rounded-xl border border-farm-outline-variant/30 flex flex-col transition-all hover:shadow-md animate-slide-up"
+              className="min-w-0 bg-white p-3 sm:p-lg rounded-xl border border-farm-outline-variant/30 flex flex-col transition-all hover:shadow-md animate-slide-up"
               style={{ animationDelay: `${i * 60}ms` }}>
               <span className="text-xs text-farm-outline uppercase tracking-wider mb-sm font-medium">
-                {kpi.label}
+                <UiText>{kpi.label}</UiText>
               </span>
-              <div className="flex items-baseline gap-2">
+              <div className="flex flex-wrap items-baseline gap-x-2">
                 <span className="text-[28px] font-bold text-farm-on-surface">{kpi.value}</span>
-                {kpi.unit && <span className="text-farm-outline text-sm">{kpi.unit}</span>}
+                {kpi.unit && <span className="text-farm-outline text-sm"><UiText>{kpi.unit}</UiText></span>}
               </div>
               {kpi.progress !== undefined && (
                 <div className="mt-md w-full bg-farm-surface-container rounded-full h-1.5 overflow-hidden">
@@ -266,25 +269,25 @@ export default async function DashboardPage() {
         {/* Bento grid */}
         <div className="grid grid-cols-12 gap-lg">
           {/* Planner + activity feed */}
-          <div className="col-span-12 lg:col-span-7 flex flex-col gap-lg">
+          <div className="min-w-0 col-span-12 xl:col-span-7 flex flex-col gap-lg">
             <div className="bg-white rounded-xl border border-farm-outline-variant/30 overflow-hidden">
               <div className="px-lg py-md border-b border-farm-outline-variant/20 flex justify-between items-center bg-farm-surface-container-low/30">
-                <h3 className="text-xl font-semibold text-farm-on-surface">Planner</h3>
+                <h3 className="text-xl font-semibold text-farm-on-surface"><UiText>Planner</UiText></h3>
                 <div className="flex gap-md">
                   <div className="text-right">
-                    <span className="text-xs text-farm-outline uppercase">Pending</span>
-                    <p className="font-bold text-farm-on-surface">{openWork.length} jobs</p>
+                    <span className="text-xs text-farm-outline uppercase"><UiText>Pending</UiText></span>
+                    <p className="font-bold text-farm-on-surface">{openWork.length} <UiText>jobs</UiText></p>
                   </div>
                   <div className="w-px h-8 bg-farm-outline-variant/30" />
                   <div className="text-right">
-                    <span className="text-xs text-farm-outline uppercase">Done</span>
-                    <p className="font-bold text-farm-primary">{doneWork.length} jobs</p>
+                    <span className="text-xs text-farm-outline uppercase"><UiText>Done</UiText></span>
+                    <p className="font-bold text-farm-primary">{doneWork.length} <UiText>jobs</UiText></p>
                   </div>
                 </div>
               </div>
               <div className="p-lg">
                 {todayWork.length === 0 ? (
-                  <p className="text-sm text-farm-outline py-8 text-center">Nothing pending today.</p>
+                  <p className="text-sm text-farm-outline py-8 text-center"><UiText>Nothing pending today.</UiText></p>
                 ) : (
                   <div className="space-y-md">
                     {todayWork.slice(0, 6).map((a) => {
@@ -308,7 +311,7 @@ export default async function DashboardPage() {
                           <div className="flex items-center gap-sm shrink-0">
                             {late && (
                               <span className="px-sm py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-farm-error-container/50 text-farm-on-error-container">
-                                Overdue
+                                <UiText>Overdue</UiText>
                               </span>
                             )}
                             <span className={`px-sm py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${statusBadge[a.status]}`}>
@@ -322,21 +325,21 @@ export default async function DashboardPage() {
                 )}
                 <Link href="/planner"
                   className="block w-full mt-lg py-md text-center text-farm-primary text-xs font-bold border-t border-farm-outline-variant/10 hover:text-farm-primary-container transition-colors">
-                  View all operations
+                  <UiText>View all operations</UiText>
                 </Link>
               </div>
             </div>
 
             <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
               <h3 className="text-xs text-farm-outline uppercase tracking-wider mb-lg font-medium">
-                Recent operational updates
+                <UiText>Recent operational updates</UiText>
               </h3>
               {recentlyDone.length === 0 ? (
-                <p className="text-sm text-farm-outline py-4">Nothing finished yet.</p>
+                <p className="text-sm text-farm-outline py-4"><UiText>Nothing finished yet.</UiText></p>
               ) : (
-                <div className="space-y-lg relative before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-px before:bg-farm-outline-variant/30">
+                <div className="space-y-lg relative before:absolute before:left-3 before:top-2 before:bottom-2 before:w-px before:bg-farm-outline-variant/30">
                   {recentlyDone.map((a) => (
-                    <div key={a.id} className="relative pl-lg">
+                    <div key={a.id} className="relative pl-10 break-words">
                       <div className="absolute left-0 top-1 w-6 h-6 rounded-full bg-white border-2 border-farm-primary flex items-center justify-center">
                         <div className="w-2 h-2 rounded-full bg-farm-primary" />
                       </div>
@@ -359,16 +362,16 @@ export default async function DashboardPage() {
           </div>
 
           {/* Season card + alerts + quick actions */}
-          <div className="col-span-12 lg:col-span-5 flex flex-col gap-lg">
+          <div className="min-w-0 col-span-12 xl:col-span-5 flex flex-col gap-lg">
             <div className="bg-gradient-to-br from-farm-primary to-farm-primary-container p-lg rounded-xl text-white shadow-lg overflow-hidden relative">
               <div className="absolute -right-4 -top-4 w-32 h-32 bg-white/10 rounded-full blur-3xl" />
               <div className="flex justify-between items-start relative z-10">
                 <div>
                   <p className="text-xs font-bold opacity-80 uppercase tracking-widest">
-                    Current season
+                    <UiText>Current season</UiText>
                   </p>
                   <h4 className="text-[32px] font-bold leading-tight mt-xs">
-                    {membership.activeSeason?.name ?? 'No season set'}
+                    {membership.activeSeason?.name ?? <UiText>No season set</UiText>}
                   </h4>
                   <p className="text-sm opacity-90">
                     {formatNumber(sownAcres)} of {formatNumber(totalAcres)} acres sown
@@ -380,14 +383,18 @@ export default async function DashboardPage() {
               </div>
               <div className="mt-lg p-md bg-white/10 rounded-lg backdrop-blur-sm border border-white/10 flex items-center gap-md">
                 <span className="material-symbols-outlined text-white">payments</span>
-                <div>
-                  <p className="text-xs font-bold">
-                    {formatINR(spent, true)} paid · {formatINR(earned, true)} received
-                  </p>
-                  <p className="text-[12px] opacity-80">
-                    Recorded cash balance {formatINR(earned - spent, true)}
-                  </p>
-                </div>
+                {finance ? (
+                  <div>
+                    <p className="text-xs font-bold">
+                      {formatINR(finance.expense, true)} <UiText>paid</UiText> · {formatINR(finance.revenue, true)} <UiText>received</UiText>
+                    </p>
+                    <p className="text-[12px] opacity-80">
+                      <UiText>Recorded cash balance</UiText> {formatINR(finance.revenue - finance.expense, true)}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-xs font-bold"><UiText>Finance totals unavailable</UiText></p>
+                )}
               </div>
             </div>
 
@@ -400,7 +407,7 @@ export default async function DashboardPage() {
                   <div className="p-md rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-md">
                     <span className="material-symbols-outlined text-emerald-600 mt-0.5">check_circle</span>
                     <div>
-                      <h4 className="text-xs font-bold text-emerald-900">All clear</h4>
+                      <h4 className="text-xs font-bold text-emerald-900"><UiText>All clear</UiText></h4>
                       <p className="text-[12px] text-emerald-800/70">
                         Nothing overdue, no stock running low.
                       </p>
@@ -469,19 +476,19 @@ export default async function DashboardPage() {
                 { icon: 'person_add', label: 'Attendance', href: '/team' },
               ].map((action) => (
                 <Link key={action.label} href={action.href}
-                  className="flex flex-col items-center justify-center gap-sm aspect-square bg-white border border-farm-outline-variant/30 rounded-xl hover:border-farm-primary hover:text-farm-primary transition-all active:scale-95">
+                  className="flex flex-col items-center justify-center gap-sm min-h-20 sm:aspect-square bg-white border border-farm-outline-variant/30 rounded-xl hover:border-farm-primary hover:text-farm-primary transition-all active:scale-95">
                   <span className="material-symbols-outlined text-[24px]">{action.icon}</span>
-                  <span className="text-[11px] font-bold">{action.label}</span>
+                  <span className="text-[11px] font-bold"><UiText>{action.label}</UiText></span>
                 </Link>
               ))}
             </div>
           </div>
 
           {/* Yield: expected vs actual, per field */}
-          <div className="col-span-12 lg:col-span-8 bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
-            <div className="flex justify-between items-center mb-xl">
+          <div className="min-w-0 col-span-12 xl:col-span-8 bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
+            <div className="flex flex-wrap justify-between items-start gap-3 mb-lg">
               <div>
-                <h3 className="text-xl font-semibold text-farm-on-surface">Yield performance</h3>
+                <h3 className="text-xl font-semibold text-farm-on-surface"><UiText>Yield performance</UiText></h3>
                 <p className="text-sm text-farm-outline">
                   Expected against actual, in quintals, per field
                 </p>
@@ -499,7 +506,7 @@ export default async function DashboardPage() {
             </div>
 
             {yieldRows.length === 0 ? (
-              <div className="h-64 flex flex-col items-center justify-center text-center">
+              <div className="min-h-32 py-4 flex flex-col items-center justify-center text-center">
                 <span className="material-symbols-outlined text-[40px] text-farm-outline-variant mb-2">bar_chart</span>
                 <p className="text-sm text-farm-outline max-w-xs">
                   Record expected and actual yield against a field for this season
@@ -510,13 +517,13 @@ export default async function DashboardPage() {
                 </Link>
               </div>
             ) : (
-              <div className="h-64 flex items-end justify-between gap-4 px-2">
+              <div className="h-48 sm:h-64 flex items-stretch justify-between gap-1 sm:gap-4">
                 {yieldRows.slice(0, 8).map((f) => {
                   const actualH = ((f.actualYield ?? 0) / yieldMax) * 100;
                   const expectedH = ((f.expectedYield ?? 0) / yieldMax) * 100;
                   return (
-                    <div key={f.id} className="flex-1 flex flex-col items-center gap-2 group">
-                      <div className="relative w-full flex items-end justify-center gap-1 h-full">
+                    <div key={f.id} className="flex-1 min-w-0 flex flex-col items-center gap-2 group">
+                      <div className="relative w-full min-h-0 flex-1 flex items-end justify-center gap-0.5 sm:gap-1">
                         <div className="w-4 bg-farm-tertiary/20 rounded-t transition-all"
                           style={{ height: `${expectedH}%` }}
                           title={`Expected ${formatNumber(f.expectedYield ?? 0)} qtl`} />
@@ -535,7 +542,7 @@ export default async function DashboardPage() {
           </div>
 
           {/* Fields at a glance */}
-          <div className="col-span-12 lg:col-span-4 flex flex-col gap-md">
+          <div className="min-w-0 col-span-12 xl:col-span-4 flex flex-col gap-md">
             <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg h-full flex flex-col">
               <div className="flex items-center justify-between mb-lg">
                 <h3 className="text-xs text-farm-outline uppercase tracking-wider font-medium">
@@ -547,7 +554,7 @@ export default async function DashboardPage() {
               </div>
               <div className="space-y-2 flex-1">
                 {fields.slice(0, 6).map((f) => (
-                  <Link key={f.id} href={`/fields/${f.id}`}
+                  <Link key={f.id} href={`/fields#field-${f.id}`}
                     className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-farm-surface-container-low transition-colors">
                     <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
                       f.status === 'fallow'

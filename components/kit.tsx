@@ -102,9 +102,9 @@ export function Modal({
         aria-label={t(title)}
         className={`relative bg-white rounded-2xl shadow-2xl w-full ${
           wide ? 'max-w-2xl' : 'max-w-md'
-        } max-h-[90vh] overflow-y-auto animate-slide-up`}
+        } max-h-[calc(100dvh-2rem)] overflow-y-auto animate-slide-up`}
       >
-        <div className="sticky top-0 bg-white px-6 py-4 border-b border-farm-outline-variant/30 flex items-start justify-between gap-4 rounded-t-2xl">
+        <div className="sticky top-0 z-10 bg-white px-4 sm:px-6 py-4 border-b border-farm-outline-variant/30 flex items-start justify-between gap-4 rounded-t-2xl">
           <div>
             <h3 className="text-lg font-bold text-farm-on-surface">{t(title)}</h3>
             {description && (
@@ -119,7 +119,7 @@ export function Modal({
             <span className="material-symbols-outlined">close</span>
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-4 sm:p-6">{children}</div>
       </div>
     </div>
   );
@@ -273,7 +273,7 @@ export function PageHeader({
         <h2 className="text-3xl font-bold text-farm-on-surface tracking-tight">{t(title)}</h2>
         {subtitle && <p className="text-sm text-farm-on-surface-variant mt-1">{t(subtitle)}</p>}
       </div>
-      {actions && <div className="flex gap-sm shrink-0">{actions}</div>}
+      {actions && <div className="flex flex-wrap gap-sm shrink-0">{actions}</div>}
     </div>
   );
 }
@@ -325,18 +325,18 @@ export function StatCard({
   };
 
   return (
-    <div className="bg-white rounded-2xl p-lg border border-farm-outline-variant/30 shadow-sm">
-      <div className="flex items-start justify-between">
+    <div className="min-w-0 bg-white rounded-2xl p-3 sm:p-lg border border-farm-outline-variant/30 shadow-sm">
+      <div className="flex items-start justify-between gap-2">
         <p className="text-[11px] font-bold text-farm-outline uppercase tracking-wider">
           {label}
         </p>
         {icon && (
-          <span className="material-symbols-outlined text-farm-outline-variant text-[20px]">
+          <span className="material-symbols-outlined shrink-0 text-farm-outline-variant text-[20px]">
             {icon}
           </span>
         )}
       </div>
-      <p className={`text-3xl font-bold mt-2 ${tones[tone]}`}>
+      <p className={`text-xl sm:text-2xl font-bold mt-2 [overflow-wrap:anywhere] ${tones[tone]}`}>
         {value}
         {unit && <span className="text-sm font-semibold text-farm-outline ml-1">{unit}</span>}
       </p>
