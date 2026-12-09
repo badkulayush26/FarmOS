@@ -25,7 +25,7 @@ export default async function PlannerPage() {
         activities={activities}
         fields={fields}
         workers={workers.filter((w) => w.is_active)}
-        items={items}
+        items={items.filter((item) => !item.harvest_lot_id)}
         resources={resources}
         canEdit={['owner', 'manager', 'supervisor'].includes(membership.role)}
         canDelete={['owner', 'manager'].includes(membership.role)}

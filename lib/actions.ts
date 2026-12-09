@@ -1,10 +1,11 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { farmDate } from '@/lib/farm-date';
 import { createSupabaseActionClient } from '@/lib/supabase-server';
 import { getMembership } from '@/lib/queries';
 import type {
-  ActivityStatus, ActivityType, AttendanceStatus, FieldStatus, InventoryCategory,
+  ActivityStatus, ActivityType, FieldStatus, InventoryCategory,
   MemberRole, PriorityLevel, ResourceCategory, ResourceStatus, SeasonType,
   TransactionKind, WarehouseKind, WorkerType,
 } from '@/lib/types';
@@ -62,7 +63,7 @@ export async function createOrganizationAction(input: {
   seedStarterData?: boolean;
 }): Promise<ActionResult<{ organizationId: string }>> {
   try {
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return fail('Please sign in first.');
 
@@ -119,7 +120,7 @@ export async function saveFieldAction(input: {
     if (!input.name?.trim()) return fail('Field name is required.');
     if (input.areaAcres < 0) return fail('Area cannot be negative.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       farm_id: farm.id,
@@ -165,7 +166,7 @@ export async function saveFieldAction(input: {
 export async function deleteFieldAction(id: string): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.from('fields').delete().eq('id', id);
     if (error) return fail(error);
     refresh('/fields', '/');
@@ -192,7 +193,7 @@ export async function saveWorkerAction(input: {
     const { organization, farm } = await requireWriteAccess();
     if (!input.name?.trim()) return fail('Worker name is required.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       farm_id: farm?.id ?? null,
@@ -216,35 +217,6 @@ export async function saveWorkerAction(input: {
   }
 }
 
-export async function markAttendanceAction(input: {
-  workerId: string;
-  date: string;
-  status: AttendanceStatus;
-  wagePaid?: number | null;
-}): Promise<ActionResult> {
-  try {
-    const { organization } = await requireWriteAccess();
-    const supabase = createSupabaseActionClient();
-
-    const { error } = await supabase.from('attendance').upsert(
-      {
-        organization_id: organization.id,
-        worker_id: input.workerId,
-        work_date: input.date,
-        status: input.status,
-        wage_paid: input.wagePaid ?? null,
-      },
-      { onConflict: 'worker_id,work_date' }
-    );
-    if (error) return fail(error);
-
-    refresh('/team');
-    return { ok: true };
-  } catch (e) {
-    return fail(e);
-  }
-}
-
 // ============================================================
 // Resources
 // ============================================================
@@ -262,7 +234,7 @@ export async function saveResourceAction(input: {
     const { organization, farm } = await requireWriteAccess();
     if (!input.name?.trim()) return fail('Name is required.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       farm_id: farm?.id ?? null,
@@ -289,7 +261,7 @@ export async function saveResourceAction(input: {
 export async function deleteResourceAction(id: string): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.from('resources').delete().eq('id', id);
     if (error) return fail(error);
     refresh('/resources');
@@ -305,6 +277,7 @@ export async function deleteResourceAction(id: string): Promise<ActionResult> {
 
 export async function saveActivityAction(input: {
   id?: string;
+  requestId?: string;
   title: string;
   activityType: ActivityType;
   fieldId?: string | null;
@@ -321,51 +294,25 @@ export async function saveActivityAction(input: {
     if (!farm) return fail('Add a farm first.');
     if (!input.title?.trim()) return fail('Title is required.');
 
-    const supabase = createSupabaseActionClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const payload = {
-      organization_id: organization.id,
-      farm_id: farm.id,
-      field_id: input.fieldId || null,
-      season_id: activeSeason?.id ?? null,
-      title: input.title.trim(),
-      activity_type: input.activityType,
-      priority: input.priority ?? 'normal',
-      planned_for: input.plannedFor || null,
-      start_time: input.startTime || null,
-      end_time: input.endTime || null,
-      supervisor_worker_id: input.supervisorWorkerId || null,
-      notes: input.notes?.trim() || null,
-      created_by: user?.id ?? null,
-    };
-
-    let activityId = input.id;
-    if (activityId) {
-      const { error } = await supabase
-        .from('activities').update(payload).eq('id', activityId);
-      if (error) return fail(error);
-    } else {
-      const { data, error } = await supabase
-        .from('activities').insert(payload).select('id').single();
-      if (error) return fail(error);
-      activityId = data.id;
-    }
-
-    // Machinery assignment. Replaced wholesale rather than diffed — the set is
-    // tiny and this keeps an edit from leaving stale links behind.
-    if (input.resourceIds && activityId) {
-      await supabase.from('activity_resources').delete().eq('activity_id', activityId);
-      const links = input.resourceIds.filter(Boolean).map((rid) => ({
-        activity_id: activityId as string,
-        resource_id: rid,
-        organization_id: organization.id,
-      }));
-      if (links.length) {
-        const { error } = await supabase.from('activity_resources').insert(links);
-        if (error) return fail(error);
-      }
-    }
+    const supabase = await createSupabaseActionClient();
+    const { error } = await supabase.rpc('save_activity', {
+      p_activity_id: input.id ?? input.requestId ?? null,
+      p_create: !input.id,
+      p_organization_id: organization.id,
+      p_farm_id: farm.id,
+      p_season_id: activeSeason?.id ?? null,
+      p_title: input.title.trim(),
+      p_activity_type: input.activityType,
+      p_priority: input.priority ?? 'normal',
+      p_field_id: input.fieldId || null,
+      p_supervisor_worker_id: input.supervisorWorkerId || null,
+      p_planned_for: input.plannedFor || null,
+      p_start_time: input.startTime || null,
+      p_end_time: input.endTime || null,
+      p_notes: input.notes?.trim() || null,
+      p_resource_ids: input.resourceIds?.filter(Boolean) ?? null,
+    });
+    if (error) return fail(error);
 
     refresh('/planner', '/', '/reports');
     return { ok: true };
@@ -376,17 +323,20 @@ export async function saveActivityAction(input: {
 
 export async function setActivityStatusAction(
   id: string,
-  status: ActivityStatus
+  status: Exclude<ActivityStatus, 'completed'>
 ): Promise<ActionResult> {
   try {
-    await requireWriteAccess();
-    const supabase = createSupabaseActionClient();
+    const { organization } = await requireWriteAccess();
+    if (!['planned', 'in_progress', 'cancelled'].includes(status)) {
+      return fail('Use the finish form to complete this work.');
+    }
+    const supabase = await createSupabaseActionClient();
 
     const patch: Record<string, unknown> = { status };
     if (status === 'in_progress') patch.started_at = new Date().toISOString();
-    if (status === 'completed') patch.completed_at = new Date().toISOString();
 
-    const { error } = await supabase.from('activities').update(patch).eq('id', id);
+    const { error } = await supabase.from('activities').update(patch)
+      .eq('id', id).eq('organization_id', organization.id).select('id').single();
     if (error) return fail(error);
 
     refresh('/planner', '/');
@@ -405,7 +355,7 @@ export async function completeActivityAction(input: {
 }): Promise<ActionResult> {
   try {
     await requireWriteAccess();
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
 
     const { error } = await supabase.rpc('complete_activity', {
       p_activity_id: input.activityId,
@@ -425,7 +375,7 @@ export async function completeActivityAction(input: {
 export async function deleteActivityAction(id: string): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.from('activities').delete().eq('id', id);
     if (error) return fail(error);
     refresh('/planner', '/');
@@ -451,7 +401,7 @@ export async function saveInventoryItemAction(input: {
     const { organization, farm } = await requireWriteAccess();
     if (!input.name?.trim()) return fail('Item name is required.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       farm_id: farm?.id ?? null,
@@ -487,13 +437,13 @@ export async function recordPurchaseAction(input: {
       return fail('Enter a quantity greater than zero.');
     }
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.rpc('record_stock_purchase', {
       p_item_id: input.itemId,
       p_quantity: input.quantity,
       p_unit_price: input.unitPrice ?? null,
       p_supplier: input.supplier?.trim() || null,
-      p_occurred_on: new Date().toISOString().slice(0, 10),
+      p_occurred_on: farmDate(),
     });
     if (error) return fail(error);
 
@@ -520,7 +470,7 @@ export async function recordMovementAction(input: {
     const outward = ['consumption', 'sale', 'wastage'].includes(input.movementType);
     const signed = outward ? -Math.abs(input.quantity) : input.quantity;
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     const { error } = await supabase.from('inventory_movements').insert({
@@ -558,7 +508,7 @@ export async function saveTransactionAction(input: {
     if (!input.amount || input.amount <= 0) return fail('Enter an amount greater than zero.');
     if (!input.category?.trim()) return fail('Choose a category.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { data: { user } } = await supabase.auth.getUser();
 
     const { error } = await supabase.from('transactions').insert({
@@ -570,7 +520,7 @@ export async function saveTransactionAction(input: {
       category: input.category.trim(),
       amount: input.amount,
       party: input.party?.trim() || null,
-      occurred_on: input.occurredOn || new Date().toISOString().slice(0, 10),
+      occurred_on: input.occurredOn || farmDate(),
       notes: input.notes?.trim() || null,
       created_by: user?.id ?? null,
     });
@@ -591,7 +541,7 @@ export async function saveBudgetAction(input: {
     const { organization, activeSeason } = await requireWriteAccess(['owner', 'manager']);
     if (!activeSeason) return fail('Create a season first.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.from('budgets').upsert(
       {
         organization_id: organization.id,
@@ -624,7 +574,7 @@ export async function createSeasonAction(input: {
     const { organization } = await requireWriteAccess(['owner', 'manager']);
     if (!input.name?.trim()) return fail('Season name is required.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
 
     if (input.makeActive) {
       await supabase
@@ -652,7 +602,7 @@ export async function createSeasonAction(input: {
 export async function activateSeasonAction(seasonId: string): Promise<ActionResult> {
   try {
     const { organization } = await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
 
     await supabase
       .from('seasons')
@@ -682,7 +632,7 @@ export async function updateFarmProfileAction(input: {
 }): Promise<ActionResult> {
   try {
     const { organization, farm } = await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
 
     if (input.orgName?.trim()) {
       const { error } = await supabase
@@ -721,7 +671,7 @@ export async function addMemberAction(input: {
     const { organization } = await requireWriteAccess(['owner', 'manager']);
     if (!input.email?.trim()) return fail('Enter an email address.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.rpc('add_member_by_email', {
       p_org: organization.id,
       p_email: input.email.trim(),
@@ -742,7 +692,7 @@ export async function updateMemberRoleAction(
 ): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase
       .from('organization_members')
       .update({ role })
@@ -758,7 +708,7 @@ export async function updateMemberRoleAction(
 export async function removeMemberAction(memberId: string): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase
       .from('organization_members')
       .delete()
@@ -785,7 +735,7 @@ export async function saveWarehouseAction(input: {
     const { organization, farm } = await requireWriteAccess(['owner', 'manager']);
     if (!input.name?.trim()) return fail('Give the store a name.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       farm_id: farm?.id ?? null,
@@ -811,7 +761,7 @@ export async function saveWarehouseAction(input: {
 export async function deleteWarehouseAction(id: string): Promise<ActionResult> {
   try {
     await requireWriteAccess(['owner', 'manager']);
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
 
     // The default store is where unassigned stock lands; removing it would
     // leave new items with nowhere to go.
@@ -846,7 +796,7 @@ export async function saveBinAction(input: {
     if (!input.code?.trim()) return fail('Give the bin a number or name.');
     if (!input.warehouseId) return fail('Pick which store this bin is in.');
 
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const payload = {
       organization_id: organization.id,
       warehouse_id: input.warehouseId,
@@ -875,7 +825,7 @@ export async function saveBinAction(input: {
 export async function deleteBinAction(id: string): Promise<ActionResult> {
   try {
     await requireWriteAccess();
-    const supabase = createSupabaseActionClient();
+    const supabase = await createSupabaseActionClient();
     const { error } = await supabase.from('storage_bins').delete().eq('id', id);
     if (error) return fail(error);
     refresh('/inventory');

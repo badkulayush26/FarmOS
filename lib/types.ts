@@ -113,7 +113,7 @@ export type Attendance = {
   worker_id: string;
   work_date: string;
   status: AttendanceStatus;
-  wage_paid: number | null;
+  wage_earned: number | null;
   notes: string | null;
 };
 
@@ -233,6 +233,7 @@ export type WarehouseWithBins = Warehouse & {
 
 export type InventoryItemWithBalance = InventoryItem & {
   quantity: number;
+  harvest_lot_id: string | null;
 };
 
 export type FieldWithCrop = Field & {

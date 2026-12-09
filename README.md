@@ -9,7 +9,7 @@ Built with Next.js App Router, TypeScript, Tailwind and Supabase.
 
 ## Getting started
 
-You need Node 18+ and a free Supabase project.
+You need Node 22+ and a Supabase project.
 
 ### 1. Create a Supabase project
 
@@ -37,19 +37,18 @@ stays out of the repo.
 
 ### 3. Apply the database schema
 
-Open the Supabase dashboard → **SQL Editor**, and run the three migration
-files **in order**:
-
-1. `supabase/migrations/20260805090000_farmos_baseline.sql` — tables, enums, triggers
-2. `supabase/migrations/20260805091000_rls_policies.sql` — row level security and grants
-3. `supabase/migrations/20260805092000_functions.sql` — signup trigger and RPCs
-
-Or, with the Supabase CLI:
+Apply every migration in `supabase/migrations/` in filename order. The app
+uses the newer migrations for labour, finance, harvest, machinery and rewards.
+For local development with the Supabase CLI:
 
 ```bash
-supabase link --project-ref YOUR-PROJECT-REF
-supabase db push
+npx supabase start
+npx supabase migration up --local
 ```
+
+Use the local URL and public key from `npx supabase status` in your app's
+`.env`. For a separate staging project, verify the project reference and run
+`npx supabase db push --dry-run` before applying migrations there.
 
 ### 4. Turn off email confirmation (optional, for local testing)
 
@@ -117,9 +116,9 @@ Three rules the schema sticks to:
 | Role | Can do |
 |---|---|
 | Owner | Everything, including members and deletes |
-| Manager | Everything except removing the owner |
+| Manager | Farm operations, budgets, wage payments and adding members |
 | Supervisor | Daily work, stock, attendance, job costs — no budgets |
-| Worker | Read, and update work they supervise |
+| Worker | Read daily farm records |
 | Viewer | Read only |
 
 ---
@@ -133,9 +132,14 @@ Postgres — no Supabase project needed:
 ./supabase/tests/run.sh
 ```
 
-It applies all migrations, creates two farmers, and checks that one cannot
-read or write the other's rows, that a supervisor cannot set budgets or add
-members, and that the `anon` role is locked out entirely.
+The runner creates and cleans up a uniquely named database on the local
+PostgreSQL server. It applies all migrations and stops on unexpected SQL
+errors or failed assertions.
+
+## Pilot roadmap
+
+See the [launch plan](docs/launch-plan.md) for the Kesli–Sagar pilot,
+outstanding work and staging checks.
 
 ---
 

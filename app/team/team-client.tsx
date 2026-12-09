@@ -1,16 +1,21 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { markAttendanceAction, saveWorkerAction } from '@/lib/actions';
+import Link from 'next/link';
+import { saveWorkerAction } from '@/lib/actions';
 import {
-  activityTypeLabels, formatDate, formatINR, formatNumber, workerTypeLabels,
+  activityTypeLabels, formatDate, workerTypeLabels,
 } from '@/lib/constants';
+import { recordAttendanceAction, recordWorkerPaymentAction } from '@/lib/labour-actions';
+import { formatWages, formatWorkDate, shiftFarmDate, sumWages } from '@/lib/labour';
+import type { WorkerPayable, WorkerPayment, WorkerPaymentKind } from '@/lib/labour';
 import type {
   ActivityWithRefs, Attendance, AttendanceStatus, Worker, WorkerType,
 } from '@/lib/types';
 import {
   Button, Field, Input, Modal, Select, Toast, useAction, useToast,
 } from '@/components/kit';
+import { WagesPanel } from './wages-panel';
 
 type Tab = 'today' | 'people' | 'wages';
 
@@ -41,40 +46,61 @@ const emptyDraft: Draft = {
   phone: '', dailyWage: '', isActive: true,
 };
 
-const iso = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+type PaymentDraft = {
+  workerId: string;
+  requestId: string;
+  kind: WorkerPaymentKind;
+  date: string;
+  amount: string;
+  notes: string;
+};
 
 export function TeamClient({
-  workers, attendance, history, activities, canEdit,
+  workers, today, history, activities, payables, payments, paymentCount,
+  paymentPage, paymentWorker, initialTab, canEdit, canPay,
 }: {
   workers: Worker[];
-  attendance: Attendance[];
+  today: string;
   history: Attendance[];
   activities: ActivityWithRefs[];
+  payables: WorkerPayable[];
+  payments: WorkerPayment[];
+  paymentCount: number;
+  paymentPage: number;
+  paymentWorker?: string;
+  initialTab: Tab;
   canEdit: boolean;
+  canPay: boolean;
 }) {
   const { toast, clear, success, error } = useToast();
   const [run, isPending] = useAction();
 
-  const [tab, setTab] = useState<Tab>('today');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [paymentDraft, setPaymentDraft] = useState<PaymentDraft | null>(null);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(workers[0]?.id ?? null);
 
-  const today = iso(new Date());
+  const attendance = useMemo(() => history.filter((a) => a.work_date === today), [history, today]);
   const byWorker = useMemo(
     () => new Map(attendance.map((a) => [a.worker_id, a])),
     [attendance]
   );
 
   const activeWorkers = workers.filter((w) => w.is_active);
-  const presentCount = attendance.filter(
+  const activeAttendance = activeWorkers.flatMap((worker) => byWorker.get(worker.id) ?? []);
+  const presentCount = activeAttendance.filter(
     (a) => a.status === 'present' || a.status === 'half_day'
   ).length;
-  const wagesToday = attendance.reduce((s, a) => s + Number(a.wage_paid ?? 0), 0);
-  const wagesMonth = history.reduce((s, a) => s + Number(a.wage_paid ?? 0), 0);
+  const wagesToday = sumWages(attendance.map((a) => Number(a.wage_earned ?? 0)));
+  const wagesMonth = sumWages(history.map((a) => Number(a.wage_earned ?? 0)));
+  const payablesByWorker = useMemo(
+    () => new Map(payables.map((payable) => [payable.worker_id, payable])),
+    [payables]
+  );
 
   const selected = workers.find((w) => w.id === selectedId) ?? workers[0] ?? null;
+  const selectedPayable = selected ? payablesByWorker.get(selected.id) : undefined;
 
   const visiblePeople = workers.filter(
     (w) => !query
@@ -86,19 +112,18 @@ export function TeamClient({
   const week = useMemo(() => {
     const days: { date: string; label: string; present: number; total: number }[] = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const date = iso(d);
+      const date = shiftFarmDate(today, -i);
+      const day = new Date(`${date}T00:00:00Z`);
       const rows = history.filter((a) => a.work_date === date);
       days.push({
         date,
-        label: d.toLocaleDateString('en-IN', { weekday: 'short' }),
+        label: day.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }),
         present: rows.filter((a) => a.status === 'present' || a.status === 'half_day').length,
         total: rows.length,
       });
     }
     return days;
-  }, [history]);
+  }, [history, today]);
 
   const weekMax = Math.max(1, activeWorkers.length, ...week.map((d) => d.present));
 
@@ -110,7 +135,7 @@ export function TeamClient({
     const daysPresent = rows.filter((a) => a.status === 'present').length;
     const halfDays = rows.filter((a) => a.status === 'half_day').length;
     const absent = rows.filter((a) => a.status === 'absent').length;
-    const earned = rows.reduce((s, a) => s + Number(a.wage_paid ?? 0), 0);
+    const earned = sumWages(rows.map((a) => Number(a.wage_earned ?? 0)));
     const marked = rows.length;
     return {
       rows: rows.slice(0, 10),
@@ -123,20 +148,37 @@ export function TeamClient({
   }, [selected, history, activities]);
 
   function mark(worker: Worker, status: AttendanceStatus) {
-    // Full day pays the full wage, half day pays half, absent and leave nothing.
-    const wage = worker.daily_wage ?? 0;
-    const wagePaid = status === 'present' ? wage : status === 'half_day' ? wage / 2 : 0;
-
     run(
-      () => markAttendanceAction({
-        workerId: worker.id, date: today, status,
-        wagePaid: wage > 0 ? wagePaid : null,
-      }),
+      () => recordAttendanceAction({ workerId: worker.id, date: today, status }),
       {
         onSuccess: () => success(`${worker.name} marked ${status.replace('_', ' ')}.`),
         onError: error,
       }
     );
+  }
+
+  function openPayment(workerId: string) {
+    const outstanding = Number(payablesByWorker.get(workerId)?.outstanding ?? 0);
+    setPaymentDraft({
+      workerId,
+      requestId: crypto.randomUUID(),
+      kind: outstanding > 0 ? 'payment' : 'advance',
+      date: today,
+      amount: outstanding > 0 ? outstanding.toFixed(2) : '',
+      notes: '',
+    });
+  }
+
+  function handlePayment(event: React.FormEvent) {
+    event.preventDefault();
+    if (!paymentDraft) return;
+    run(() => recordWorkerPaymentAction(paymentDraft), {
+      onSuccess: () => {
+        success(paymentDraft.kind === 'advance' ? 'Advance recorded.' : 'Wage payment recorded.');
+        setPaymentDraft(null);
+      },
+      onError: error,
+    });
   }
 
   function handleSave(e: React.FormEvent) {
@@ -162,10 +204,10 @@ export function TeamClient({
   const kpis = [
     { label: 'Here today', value: String(presentCount), note: `of ${activeWorkers.length} on the roll`,
       tone: presentCount === 0 && activeWorkers.length ? 'text-farm-error' : 'text-farm-on-surface' },
-    { label: 'Not marked yet', value: String(Math.max(0, activeWorkers.length - attendance.length)),
-      note: attendance.length ? `${attendance.length} marked` : 'nobody marked', tone: 'text-farm-on-surface' },
-    { label: "Today's wages", value: formatINR(wagesToday, true), note: 'at their daily rate', tone: 'text-farm-on-surface' },
-    { label: 'Last 30 days', value: formatINR(wagesMonth, true), note: 'wages paid', tone: 'text-farm-on-surface' },
+    { label: 'Not marked yet', value: String(activeWorkers.length - activeAttendance.length),
+      note: activeAttendance.length ? `${activeAttendance.length} marked` : 'nobody marked', tone: 'text-farm-on-surface' },
+    { label: 'Earned today', value: formatWages(wagesToday), note: 'from attendance', tone: 'text-farm-on-surface' },
+    { label: 'Earned in 30 days', value: formatWages(wagesMonth), note: 'from attendance', tone: 'text-farm-on-surface' },
   ];
 
   return (
@@ -232,11 +274,13 @@ export function TeamClient({
                 <div>
                   <h3 className="text-lg font-bold text-farm-on-surface">Today&apos;s attendance</h3>
                   <p className="text-[11px] text-farm-outline">
-                    {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}
+                    {new Date(`${today}T00:00:00Z`).toLocaleDateString('en-IN', {
+                      weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC',
+                    })}
                   </p>
                 </div>
                 <span className="text-xs font-mono font-bold text-farm-outline">
-                  {attendance.length}/{activeWorkers.length} marked
+                  {activeAttendance.length}/{activeWorkers.length} marked
                 </span>
               </div>
 
@@ -264,8 +308,13 @@ export function TeamClient({
                               </p>
                               <p className="text-xs text-farm-outline truncate">
                                 {w.role} • {workerTypeLabels[w.worker_type]}
-                                {w.daily_wage ? ` • ${formatINR(Number(w.daily_wage))}/day` : ''}
+                                {w.daily_wage ? ` • ${formatWages(Number(w.daily_wage))}/day` : ''}
                               </p>
+                              {row?.wage_earned != null && (
+                                <p className="text-xs text-farm-on-surface-variant tabular-nums">
+                                  Earned {formatWages(Number(row.wage_earned))}
+                                </p>
+                              )}
                             </div>
                           </button>
 
@@ -423,7 +472,7 @@ export function TeamClient({
                       { label: 'Days present', value: String(profile.daysPresent), note: `${profile.halfDays} half` },
                       { label: 'Days absent', value: String(profile.absent), note: 'last 30 days' },
                       { label: 'Turn-up rate', value: profile.rate != null ? `${profile.rate}%` : '—', note: 'when marked' },
-                      { label: 'Earned', value: formatINR(profile.earned, true), note: 'last 30 days' },
+                      { label: 'Earned', value: formatWages(profile.earned), note: 'last 30 days' },
                     ].map((s) => (
                       <div key={s.label} className="p-3 bg-farm-surface-container rounded-lg">
                         <p className="text-[10px] text-farm-outline uppercase font-bold">{s.label}</p>
@@ -433,6 +482,39 @@ export function TeamClient({
                     ))}
                   </div>
                 </div>
+
+                {selectedPayable && (
+                  <section className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h4 className="text-sm font-bold text-farm-on-surface">Wage balance</h4>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Link href={`/team?tab=wages&paymentWorker=${selected.id}#payment-history`}
+                          className="text-sm font-semibold text-farm-primary hover:underline">
+                          Payment history
+                        </Link>
+                        {canPay && (
+                          <Button type="button" variant="secondary" onClick={() => openPayment(selected.id)}>
+                            Record payment
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-4">
+                      {([
+                        ['Earned', selectedPayable.earned],
+                        ['Wages paid', selectedPayable.paid],
+                        ['Advances', selectedPayable.advanced],
+                        ['Outstanding', selectedPayable.outstanding],
+                        ['Credit', selectedPayable.credit],
+                      ] as const).map(([label, value]) => (
+                        <div key={label}>
+                          <dt className="text-xs text-farm-outline">{label}</dt>
+                          <dd className="text-sm font-bold tabular-nums">{formatWages(Number(value))}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                )}
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-lg">
                   <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
@@ -469,7 +551,7 @@ export function TeamClient({
 
                   <div className="bg-white rounded-xl border border-farm-outline-variant/30 p-lg">
                     <h4 className="text-sm font-bold text-farm-on-surface uppercase tracking-wider mb-lg">
-                      Attendance &amp; pay
+                      Attendance and earnings
                     </h4>
                     {profile.rows.length === 0 ? (
                       <p className="text-sm text-farm-outline py-4">Nothing recorded yet.</p>
@@ -481,11 +563,11 @@ export function TeamClient({
                             <div key={r.id} className="flex items-center justify-between gap-3 py-1.5 border-b border-farm-outline-variant/10 last:border-0">
                               <div className="flex items-center gap-2 min-w-0">
                                 <span className={`w-2 h-2 rounded-full shrink-0 ${m.dot}`} />
-                                <span className="text-xs font-mono text-farm-outline">{formatDate(r.work_date)}</span>
+                                <span className="text-xs font-mono text-farm-outline">{formatWorkDate(r.work_date)}</span>
                                 <span className="text-xs font-semibold text-farm-on-surface">{m.label}</span>
                               </div>
                               <span className="text-xs font-mono font-bold text-farm-on-surface shrink-0">
-                                {r.wage_paid ? formatINR(Number(r.wage_paid)) : '—'}
+                                {r.wage_earned == null ? '—' : formatWages(Number(r.wage_earned))}
                               </span>
                             </div>
                           );
@@ -505,72 +587,59 @@ export function TeamClient({
         </div>
       )}
 
-      {/* ── Wages ── */}
       {tab === 'wages' && (
-        <div className="bg-white rounded-xl border border-farm-outline-variant/30 overflow-hidden">
-          <div className="px-lg py-md border-b border-farm-outline-variant/20 bg-farm-surface-container-low/30 flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-bold text-farm-on-surface">Wages, last 30 days</h3>
-              <p className="text-[11px] text-farm-outline">Worked out from attendance and each worker&apos;s daily rate</p>
-            </div>
-            <span className="text-sm font-mono font-bold text-farm-on-surface">{formatINR(wagesMonth)}</span>
-          </div>
-
-          {workers.length === 0 ? (
-            <p className="p-12 text-center text-sm text-farm-outline">No workers yet.</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-farm-surface/60 border-b border-farm-outline-variant/20 text-xs font-bold text-farm-outline uppercase tracking-wider">
-                    <th className="p-4">Worker</th>
-                    <th className="p-4">Type</th>
-                    <th className="p-4 text-right">Daily rate</th>
-                    <th className="p-4 text-right">Full days</th>
-                    <th className="p-4 text-right">Half days</th>
-                    <th className="p-4 text-right">Absent</th>
-                    <th className="p-4 text-right">Paid</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-farm-outline-variant/10">
-                  {visiblePeople.map((w) => {
-                    const rows = history.filter((a) => a.worker_id === w.id);
-                    const full = rows.filter((a) => a.status === 'present').length;
-                    const half = rows.filter((a) => a.status === 'half_day').length;
-                    const absent = rows.filter((a) => a.status === 'absent').length;
-                    const paid = rows.reduce((s, a) => s + Number(a.wage_paid ?? 0), 0);
-                    return (
-                      <tr key={w.id} className="hover:bg-farm-surface-container-low/40 transition-colors">
-                        <td className="p-4">
-                          <button onClick={() => { setSelectedId(w.id); setTab('people'); }}
-                            className="text-sm font-bold text-farm-on-surface hover:text-farm-primary">
-                            {w.name}
-                          </button>
-                          <p className="text-xs text-farm-outline">{w.role}</p>
-                        </td>
-                        <td className="p-4 text-xs font-medium">{workerTypeLabels[w.worker_type]}</td>
-                        <td className="p-4 text-xs font-mono text-right">
-                          {w.daily_wage ? formatINR(Number(w.daily_wage)) : '—'}
-                        </td>
-                        <td className="p-4 text-xs font-mono text-right">{full}</td>
-                        <td className="p-4 text-xs font-mono text-right">{half}</td>
-                        <td className="p-4 text-xs font-mono text-right">{absent}</td>
-                        <td className="p-4 text-sm font-mono font-bold text-right">{formatINR(paid)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-                <tfoot>
-                  <tr className="bg-farm-surface-container-low border-t border-farm-outline-variant/20">
-                    <td className="p-4 text-sm font-bold" colSpan={6}>Total</td>
-                    <td className="p-4 text-sm font-mono font-bold text-right">{formatINR(wagesMonth)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          )}
-        </div>
+        <WagesPanel
+          workers={workers}
+          visiblePeople={visiblePeople}
+          attendance={history}
+          payables={payablesByWorker}
+          payments={payments}
+          paymentCount={paymentCount}
+          paymentPage={paymentPage}
+          paymentWorker={paymentWorker}
+          onOpenWorker={(workerId) => { setSelectedId(workerId); setTab('people'); }}
+          onRecordPayment={canPay ? openPayment : undefined}
+        />
       )}
+
+      <Modal open={!!paymentDraft} onClose={() => { if (!isPending) setPaymentDraft(null); }}
+        title={`Record payment to ${workers.find((worker) => worker.id === paymentDraft?.workerId)?.name ?? 'worker'}`}>
+        {paymentDraft && (
+          <form onSubmit={handlePayment} className="space-y-4">
+            <p className="text-sm text-farm-on-surface-variant">
+              Record money already given to the worker. This also adds the expense to Finance.
+            </p>
+            <Field label="Type">
+              <Select value={paymentDraft.kind} disabled={isPending}
+                onChange={(event) => setPaymentDraft({ ...paymentDraft, kind: event.target.value as WorkerPaymentKind })}>
+                <option value="payment">Wage payment</option>
+                <option value="advance">Advance</option>
+              </Select>
+            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Amount (₹)" required>
+                <Input type="number" min="0.01" max="9999999999.99" step="0.01" required
+                  value={paymentDraft.amount} disabled={isPending}
+                  onChange={(event) => setPaymentDraft({ ...paymentDraft, amount: event.target.value })} />
+              </Field>
+              <Field label="Payment date" required>
+                <Input type="date" max={today} required value={paymentDraft.date} disabled={isPending}
+                  onChange={(event) => setPaymentDraft({ ...paymentDraft, date: event.target.value })} />
+              </Field>
+            </div>
+            <Field label="Notes">
+              <Input value={paymentDraft.notes} disabled={isPending}
+                onChange={(event) => setPaymentDraft({ ...paymentDraft, notes: event.target.value })}
+                placeholder="e.g. Cash or UPI reference" />
+            </Field>
+            <div className="flex gap-2 pt-2">
+              <Button type="submit" loading={isPending}>Save payment</Button>
+              <Button type="button" variant="ghost" disabled={isPending}
+                onClick={() => setPaymentDraft(null)}>Cancel</Button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Add / edit worker */}
       <Modal open={!!draft} onClose={() => setDraft(null)} title={draft?.id ? 'Edit worker' : 'Add worker'}>
@@ -600,7 +669,7 @@ export function TeamClient({
                   onChange={(e) => setDraft({ ...draft, phone: e.target.value })} placeholder="98765 43210" />
               </Field>
               <Field label="Daily wage" hint="Used to work out pay.">
-                <Input type="number" min="0" step="1" value={draft.dailyWage}
+                <Input type="number" min="0" step="0.01" value={draft.dailyWage}
                   onChange={(e) => setDraft({ ...draft, dailyWage: e.target.value })} placeholder="400" />
               </Field>
             </div>

@@ -1,13 +1,16 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { deleteResourceAction, saveResourceAction } from '@/lib/actions';
 import { resourceCategoryLabels, resourceStatusLabels } from '@/lib/constants';
+import type { MachineSummary } from '@/lib/machinery';
 import type { Resource, ResourceCategory, ResourceStatus } from '@/lib/types';
 import {
   Badge, Button, EmptyState, Field, Input, Modal, PageHeader, Select,
   StatCard, Textarea, Toast, useAction, useToast,
 } from '@/components/kit';
+import { MachineFuelMetrics } from './machine-fuel-metrics';
 
 const statusTone: Record<ResourceStatus, 'success' | 'info' | 'warning' | 'danger'> = {
   available: 'success',
@@ -46,10 +49,12 @@ const emptyDraft: Draft = {
 
 export function ResourcesClient({
   resources,
+  summaries,
   canEdit,
   canDelete,
 }: {
   resources: Resource[];
+  summaries: Record<string, MachineSummary>;
   canEdit: boolean;
   canDelete: boolean;
 }) {
@@ -205,6 +210,17 @@ export function ResourcesClient({
                 </p>
               )}
 
+              <MachineFuelMetrics summary={summaries[resource.id]} />
+
+              <Link
+                href={`/resources/${resource.id}`}
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-farm-primary hover:underline"
+                aria-label={`Fuel and service for ${resource.name}`}
+              >
+                Fuel &amp; service
+                <span aria-hidden="true" className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </Link>
+
               {canEdit && (
                 <>
                   <div className="flex gap-1.5 flex-wrap">
@@ -356,6 +372,7 @@ export function ResourcesClient({
       >
         <p className="text-sm text-farm-on-surface-variant">
           <strong>{confirmDelete?.name}</strong> will be removed from your list.
+          Its diesel fill history will also be removed.
         </p>
         <div className="flex gap-2 mt-6">
           <Button

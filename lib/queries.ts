@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { farmDate } from '@/lib/farm-date';
 import type {
   Activity, ActivityWithRefs, Attendance, Budget, Farm, Field, FieldWithCrop,
   InventoryItemWithBalance, InventoryMovement, Membership, MemberRole,
@@ -20,7 +21,7 @@ import type {
 */
 
 export const getMembership = cache(async (): Promise<Membership | null> => {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -72,7 +73,7 @@ export const getMembership = cache(async (): Promise<Membership | null> => {
 export async function requireMembership(): Promise<Membership> {
   const membership = await getMembership();
   if (!membership) {
-    const supabase = createSupabaseServerClient();
+    const supabase = await createSupabaseServerClient();
     const { data: { user } } = await supabase.auth.getUser();
     redirect(user ? '/onboarding' : '/auth');
   }
@@ -82,7 +83,7 @@ export async function requireMembership(): Promise<Membership> {
 // ── Fields ──────────────────────────────────────────────────
 
 export async function getFields(orgId: string, seasonId?: string | null) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
 
   const { data: fields } = await supabase
     .from('fields')
@@ -115,7 +116,7 @@ export async function getFields(orgId: string, seasonId?: string | null) {
 }
 
 export async function getField(id: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase.from('fields').select('*').eq('id', id).maybeSingle();
   return (data as Field) ?? null;
 }
@@ -123,7 +124,7 @@ export async function getField(id: string) {
 // ── Workers, attendance, machines ───────────────────────────
 
 export async function getWorkers(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('workers')
     .select('*')
@@ -134,8 +135,8 @@ export async function getWorkers(orgId: string) {
 }
 
 export async function getTodayAttendance(orgId: string) {
-  const supabase = createSupabaseServerClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const supabase = await createSupabaseServerClient();
+  const today = farmDate();
   const { data } = await supabase
     .from('attendance')
     .select('*')
@@ -146,7 +147,7 @@ export async function getTodayAttendance(orgId: string) {
 
 /** Attendance over a window, for the weekly trend and payment history. */
 export async function getAttendanceRange(orgId: string, days = 30) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const from = new Date();
   from.setDate(from.getDate() - days);
 
@@ -160,7 +161,7 @@ export async function getAttendanceRange(orgId: string, days = 30) {
 }
 
 export async function getResources(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('resources')
     .select('*')
@@ -173,7 +174,7 @@ export async function getResources(orgId: string) {
 // ── Activities ──────────────────────────────────────────────
 
 export async function getActivities(orgId: string, limit = 200) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('activities')
     .select(`
@@ -205,26 +206,28 @@ export async function getActivities(orgId: string, limit = 200) {
 // ── Inventory ───────────────────────────────────────────────
 
 export async function getInventory(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('inventory_items')
-    .select('*, balance:inventory_balances(quantity)')
+    .select('*, balance:inventory_balances(quantity), lot:harvest_lots(id)')
     .eq('organization_id', orgId)
     .order('category')
     .order('name');
 
   return (data ?? []).map((row) => {
-    const { balance, ...rest } = row as Record<string, unknown>;
+    const { balance, lot, ...rest } = row as Record<string, unknown>;
     const b = Array.isArray(balance) ? balance[0] : balance;
+    const linkedLot = Array.isArray(lot) ? lot[0] : lot;
     return {
       ...(rest as InventoryItemWithBalance),
       quantity: Number((b as { quantity?: number } | null)?.quantity ?? 0),
+      harvest_lot_id: (linkedLot as { id?: string } | null)?.id ?? null,
     };
   }) as InventoryItemWithBalance[];
 }
 
 export async function getMovements(orgId: string, limit = 100) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('inventory_movements')
     .select('*, item:inventory_items(name, unit)')
@@ -248,7 +251,7 @@ export async function getMovements(orgId: string, limit = 100) {
 // ── Finance ─────────────────────────────────────────────────
 
 export async function getTransactions(orgId: string, seasonId?: string | null) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   let q = supabase
     .from('transactions')
     .select('*, field:fields(id, name)')
@@ -267,7 +270,7 @@ export async function getTransactions(orgId: string, seasonId?: string | null) {
 }
 
 export async function getBudgets(orgId: string, seasonId?: string | null) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   let q = supabase.from('budgets').select('*').eq('organization_id', orgId);
   if (seasonId) q = q.eq('season_id', seasonId);
   const { data } = await q;
@@ -275,7 +278,7 @@ export async function getBudgets(orgId: string, seasonId?: string | null) {
 }
 
 export async function getSeasons(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('seasons')
     .select('*')
@@ -287,7 +290,7 @@ export async function getSeasons(orgId: string) {
 // ── Settings ────────────────────────────────────────────────
 
 export async function getOrgMembers(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('organization_members')
     .select('id, role, user_id, created_at, profile:profiles(id, full_name, phone)')
@@ -312,7 +315,7 @@ export async function getOrgMembers(orgId: string) {
  * default row here; the UI uses that to decide whether to show storage at all.
  */
 export async function getWarehouses(orgId: string): Promise<WarehouseWithBins[]> {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
 
   const [{ data: houses }, { data: bins }] = await Promise.all([
     supabase.from('warehouses').select('*').eq('organization_id', orgId)
@@ -341,7 +344,7 @@ export async function getWarehouses(orgId: string): Promise<WarehouseWithBins[]>
 // ── Schema v1.1 reads ───────────────────────────────────────
 
 export async function getCrops(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('crop_master')
     .select('*')
@@ -352,7 +355,7 @@ export async function getCrops(orgId: string) {
 }
 
 export async function getTemplates(orgId: string) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('activity_templates')
     .select('*')
@@ -367,7 +370,7 @@ export async function getAttachments(
   entityType?: AttachmentEntity,
   entityId?: string
 ) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   let q = supabase
     .from('attachments')
     .select('*')
@@ -382,7 +385,7 @@ export async function getAttachments(
 }
 
 export async function getFuelLogs(orgId: string, limit = 200) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('fuel_logs')
     .select('*, resource:resources(name), worker:workers(name)')
@@ -458,7 +461,7 @@ export function fuelStats(logs: FuelLogWithRefs[]): Map<string, MachineFuelStats
 
 /** Owner and manager only — RLS enforces it, this just shapes the rows. */
 export async function getAuditLog(orgId: string, limit = 100) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data } = await supabase
     .from('audit_logs')
     .select('*')

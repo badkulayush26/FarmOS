@@ -6,7 +6,7 @@ const publicRoutes = ['/auth'];
 
 const skipPrefixes = ['/_next', '/favicon', '/api'];
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (skipPrefixes.some((prefix) => pathname.startsWith(prefix))) {
@@ -37,11 +37,15 @@ export async function middleware(request: NextRequest) {
   if (!isAuthenticated && !isPublicRoute) {
     const url = new URL('/auth', request.url);
     if (pathname !== '/') url.searchParams.set('next', pathname);
-    return NextResponse.redirect(url);
+    const redirectResponse = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((c) => redirectResponse.cookies.set(c.name, c.value));
+    return redirectResponse;
   }
 
-  if (isAuthenticated && pathname === '/auth') {
-    return NextResponse.redirect(new URL('/', request.url));
+  if (isAuthenticated && pathname === '/auth' && request.nextUrl.searchParams.get('type') !== 'recovery') {
+    const redirectResponse = NextResponse.redirect(new URL('/', request.url));
+    response.cookies.getAll().forEach((c) => redirectResponse.cookies.set(c.name, c.value));
+    return redirectResponse;
   }
 
   return response;

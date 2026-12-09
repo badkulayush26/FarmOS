@@ -6,6 +6,7 @@ import {
   setActivityStatusAction,
 } from '@/lib/actions';
 import { activityTypeLabels, expenseCategories } from '@/lib/constants';
+import { farmDate } from '@/lib/farm-date';
 import type {
   ActivityStatus, ActivityType, ActivityWithRefs, FieldWithCrop,
   InventoryItemWithBalance, PriorityLevel, Resource, Worker,
@@ -100,6 +101,7 @@ function toOp(a: ActivityWithRefs): Op {
 
 type Draft = {
   id?: string;
+  requestId?: string;
   title: string;
   activityType: ActivityType;
   fieldId: string;
@@ -114,12 +116,13 @@ type Draft = {
 
 function emptyDraft(date?: string): Draft {
   return {
+    requestId: crypto.randomUUID(),
     title: '',
     activityType: 'cultivation',
     fieldId: '',
     supervisorWorkerId: '',
     resourceIds: [],
-    plannedFor: date ?? new Date().toISOString().slice(0, 10),
+    plannedFor: date ?? farmDate(),
     startTime: '08:00',
     endTime: '17:00',
     priority: 'normal',
@@ -196,10 +199,11 @@ export function PlannerClient({
 
   function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!draft) return;
+    if (!draft || isPending) return;
     run(
       () => saveActivityAction({
         id: draft.id,
+        requestId: draft.requestId,
         title: draft.title,
         activityType: draft.activityType,
         fieldId: draft.fieldId || null,
@@ -218,16 +222,18 @@ export function PlannerClient({
     );
   }
 
-  /*
-    Moving a card to Completed opens the finish form instead of flipping the
-    status. Marking a job done is what records the stock used and the money
-    spent — skipping that is how the books quietly drift out of date.
-  */
   function handleBoardMove(op: Op, next: BoardStatus) {
-    if (!canEdit || next === op.board) return;
-    if (next === 'completed') { setFinishing(op); return; }
+    if (!canEdit || isPending || op.status === 'completed' || next === op.board) return;
+    if (next === 'completed') {
+      setUsedItemId('');
+      setUsedQty('');
+      setExpenseAmount('');
+      setExpenseCategory('Labour');
+      setFinishing(op);
+      return;
+    }
 
-    const status: ActivityStatus = next === 'in_progress' ? 'in_progress' : 'planned';
+    const status = next === 'in_progress' ? 'in_progress' : 'planned';
     run(() => setActivityStatusAction(op.id, status), {
       onSuccess: () => success('Status updated.'),
       onError: error,
@@ -236,7 +242,7 @@ export function PlannerClient({
 
   function handleFinish(e: React.FormEvent) {
     e.preventDefault();
-    if (!finishing) return;
+    if (!finishing || isPending) return;
     const consumed = usedItemId && Number(usedQty) > 0
       ? [{ item_id: usedItemId, quantity: Number(usedQty) }] : [];
 
@@ -249,8 +255,8 @@ export function PlannerClient({
       }),
       {
         onSuccess: () => {
-          success('Done. Stock and expenses updated together.');
-          setFinishing(null); setUsedItemId(''); setUsedQty(''); setExpenseAmount('');
+          success('Work marked as done.');
+          setFinishing(null);
         },
         onError: error,
       }
@@ -496,9 +502,10 @@ export function PlannerClient({
               </Field>
               <Field label="How much">
                 <Input
-                  type="number" min="0" step="0.01" value={usedQty}
+                  type="number" min="0.01" step="0.01" value={usedQty}
                   onChange={(e) => setUsedQty(e.target.value)}
                   disabled={!usedItemId}
+                  required={!!usedItemId}
                   placeholder="0"
                 />
               </Field>
@@ -929,7 +936,7 @@ function KanbanView({
                       <span className="text-farm-outline font-medium truncate">{op.operatorName}</span>
                       <select
                         value={op.board}
-                        disabled={!canEdit}
+                        disabled={!canEdit || op.status === 'completed'}
                         onChange={(e) => onMove(op, e.target.value as BoardStatus)}
                         className="bg-farm-surface text-[10px] font-bold rounded border border-farm-outline-variant/30 py-0.5 px-1 focus:ring-1 focus:ring-farm-primary outline-none disabled:opacity-50"
                       >
@@ -1014,7 +1021,7 @@ function ListView({
                   <td className="p-4">
                     <select
                       value={op.board}
-                      disabled={!canEdit}
+                      disabled={!canEdit || op.status === 'completed'}
                       onChange={(e) => onMove(op, e.target.value as BoardStatus)}
                       className="bg-farm-surface text-xs font-semibold rounded-lg border border-farm-outline-variant/30 py-1 px-2 focus:ring-1 focus:ring-farm-primary outline-none disabled:opacity-50"
                     >

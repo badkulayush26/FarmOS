@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import {
   deleteBinAction, recordMovementAction, recordPurchaseAction,
@@ -64,12 +65,8 @@ export function InventoryClient({
   const [run, isPending] = useAction();
 
   const allBins = warehouses.flatMap((w) => w.bins);
-  /*
-    Progressive disclosure: one shed and no bins means storage is not something
-    this farm needs to track, so the tab stays hidden until they add a second
-    store or split one into bins.
-  */
-  const storageInUse = warehouses.length > 1 || allBins.length > 0;
+  const harvestStock = items.filter((item) => item.harvest_lot_id && item.quantity > 0);
+  const storageInUse = warehouses.length > 1 || allBins.length > 0 || harvestStock.length > 0;
 
   const [tab, setTab] = useState<Tab>('overview');
   const [search, setSearch] = useState('');
@@ -98,6 +95,7 @@ export function InventoryClient({
 
   const selectedWarehouse =
     warehouses.find((w) => w.id === selectedWarehouseId) ?? warehouses[0] ?? null;
+  const selectedHarvestStock = harvestStock.filter((item) => item.warehouse_id === selectedWarehouse?.id);
   const selectedBin =
     allBins.find((b) => b.id === selectedBinId) ?? selectedWarehouse?.bins[0] ?? null;
 
@@ -379,10 +377,16 @@ export function InventoryClient({
 
                           <div className="text-right shrink-0">
                             <p className="text-xl font-bold text-farm-on-surface">
-                              {formatNumber(i.quantity)}
+                              {formatNumber(i.quantity, i.harvest_lot_id ? 2 : 1)}
                               <span className="text-xs text-farm-outline font-medium ml-1">{i.unit}</span>
                             </p>
-                            {canEdit && (
+                            {i.harvest_lot_id && (
+                              <Link href={`/harvest#lot-${i.harvest_lot_id}`}
+                                className="mt-2 inline-block text-xs font-bold text-farm-primary hover:underline">
+                                View harvest lot
+                              </Link>
+                            )}
+                            {canEdit && !i.harvest_lot_id && (
                               <div className="flex gap-1 mt-2 justify-end">
                                 <button onClick={() => { setBuying(i); setQty(''); setPrice(''); setParty(''); }}
                                   className="px-2 py-1 rounded text-[11px] font-bold bg-farm-primary text-white hover:brightness-110">
@@ -490,7 +494,7 @@ export function InventoryClient({
         <div className="space-y-lg">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-md">
             {warehouses.map((w) => {
-              const pct = w.capacity && w.capacity > 0
+              const pct = w.bins.length > 0 && w.capacity && w.capacity > 0
                 ? Math.min(100, Math.round((w.stored / w.capacity) * 100)) : null;
               const tone = fillTone(pct ?? 0);
               const active = w.id === selectedWarehouse?.id;
@@ -525,18 +529,36 @@ export function InventoryClient({
                         <div className={`h-full transition-all duration-700 ${tone.bar}`} style={{ width: `${pct}%` }} />
                       </div>
                       <p className={`text-[11px] font-bold mt-1.5 ${tone.text}`}>
-                        {pct}% full · {formatNumber(w.stored)} of {formatNumber(w.capacity!)} {w.capacity_unit}
+                        {pct}% from bins · {formatNumber(w.stored)} of {formatNumber(w.capacity!)} {w.capacity_unit}
                       </p>
                     </>
                   ) : (
                     <p className="text-[11px] text-farm-outline mt-3">
-                      {w.stored > 0 ? `${formatNumber(w.stored)} ${w.capacity_unit} stored` : 'Capacity not set'}
+                      {w.stored > 0 ? `${formatNumber(w.stored)} ${w.capacity_unit} in bins` : (
+                        w.capacity ? `${formatNumber(w.capacity)} ${w.capacity_unit} capacity` : 'Capacity not set'
+                      )}
                     </p>
                   )}
                 </button>
               );
             })}
           </div>
+
+          {selectedHarvestStock.length > 0 && (
+            <section className="rounded-xl border border-farm-outline-variant/30 bg-white p-lg">
+              <h3 className="text-base font-bold">Harvest stock in {selectedWarehouse?.name}</h3>
+              <ul className="mt-2 divide-y divide-farm-outline-variant/20">
+                {selectedHarvestStock.map((item) => (
+                  <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-2 py-2 text-sm">
+                    <Link href={`/harvest#lot-${item.harvest_lot_id}`} className="font-bold text-farm-primary hover:underline">
+                      {item.name}
+                    </Link>
+                    <span>{formatNumber(item.quantity, 2)} {item.unit}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {selectedWarehouse && (
             <div className="grid grid-cols-12 gap-lg">

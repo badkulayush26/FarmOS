@@ -1,14 +1,13 @@
 'use client';
 
 import { Suspense, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { createSupabaseBrowserClient } from '@/lib/supabase-browser';
 import { Button, Field, Input, Toast, useToast } from '@/components/kit';
 
 type Mode = 'login' | 'signup' | 'forgot' | 'reset';
 
 function AuthContent() {
-  const router = useRouter();
   const params = useSearchParams();
   const supabase = createSupabaseBrowserClient();
   const { toast, clear, success, error } = useToast();
@@ -24,7 +23,8 @@ function AuthContent() {
   const [phone, setPhone] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const nextPath = params.get('next') || '/';
+  const requestedPath = params.get('next');
+  const nextPath = requestedPath && /^\/(?!\/)[^\\\s]*$/.test(requestedPath) ? requestedPath : '/';
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -40,8 +40,7 @@ function AuthContent() {
         return;
       }
       success('Signed in. Taking you in…');
-      router.push(nextPath);
-      router.refresh();
+      window.location.href = nextPath;
     } catch {
       error('Could not reach the server. Check your internet connection.');
     } finally {
@@ -87,8 +86,7 @@ function AuthContent() {
       }
 
       success('Account made. Let us set up your farm.');
-      router.push('/onboarding');
-      router.refresh();
+      window.location.href = '/onboarding';
     } catch {
       error('Could not reach the server. Check your internet connection.');
     } finally {
@@ -130,8 +128,7 @@ function AuthContent() {
         return;
       }
       success('Password changed. Signing you in…');
-      router.push('/');
-      router.refresh();
+      window.location.href = '/';
     } catch {
       error('Could not reach the server. Check your internet connection.');
     } finally {

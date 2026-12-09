@@ -8,11 +8,14 @@ export const navigationItems = [
   { label: 'Dashboard', icon: 'dashboard', href: '/' },
   { label: 'Operations', icon: 'assignment', href: '/planner' },
   { label: 'Fields', icon: 'map', href: '/fields' },
+  { label: 'Harvest', icon: 'agriculture', href: '/harvest' },
   { label: 'Machinery', icon: 'agriculture', href: '/resources' },
   { label: 'Inventory', icon: 'warehouse', href: '/inventory' },
   { label: 'Money', icon: 'account_balance_wallet', href: '/finance' },
   { label: 'Reports', icon: 'leaderboard', href: '/reports' },
+  { label: 'Ask FarmOS', icon: 'chat', href: '/ask' },
   { label: 'Workers', icon: 'group', href: '/team' },
+  { label: 'Rewards', icon: 'redeem', href: '/rewards' },
   { label: 'Settings', icon: 'settings', href: '/settings' },
 ];
 

@@ -17,9 +17,9 @@ function env() {
 }
 
 /** For Server Components. Cookie writes are no-ops there, hence the catch. */
-export function createSupabaseServerClient() {
+export async function createSupabaseServerClient() {
   const { url, key } = env();
-  const store = cookies();
+  const store = await cookies();
   return createServerClient(url, key, {
     cookies: {
       getAll: () => store.getAll(),
@@ -35,9 +35,9 @@ export function createSupabaseServerClient() {
 }
 
 /** For Server Actions and Route Handlers, where cookie writes do apply. */
-export function createSupabaseActionClient() {
+export async function createSupabaseActionClient() {
   const { url, key } = env();
-  const store = cookies();
+  const store = await cookies();
   return createServerClient(url, key, {
     cookies: {
       getAll: () => store.getAll(),

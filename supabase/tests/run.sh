@@ -9,9 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-DB=farmos_check
-
-psql -d postgres -q -c "DROP DATABASE IF EXISTS $DB;" -c "CREATE DATABASE $DB;"
+DB="farmos_check_$$_${RANDOM}"
+createdb "$DB"
+trap 'dropdb --if-exists "$DB"' EXIT
 
 # Supabase supplies auth.users and auth.uid(); stub them locally.
 psql -d "$DB" -q -v ON_ERROR_STOP=1 <<'SQL'
@@ -19,6 +19,7 @@ CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE auth.users (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   email text,
+  email_confirmed_at timestamptz,
   raw_user_meta_data jsonb
 );
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
@@ -31,11 +32,11 @@ SQL
 
 for f in supabase/migrations/*.sql; do
   echo "applying $(basename "$f")"
-  psql -d "$DB" -q -v ON_ERROR_STOP=1 -f "$f" 2>&1 | grep -v '^NOTICE' || true
+  psql -X -d "$DB" -q -v ON_ERROR_STOP=1 -f "$f"
 done
 
 for f in supabase/tests/*.sql; do
   echo
   echo "################ $(basename "$f") ################"
-  psql -d "$DB" -f "$f" 2>&1 | grep -v '^NOTICE' || true
+  psql -X -d "$DB" -v ON_ERROR_STOP=1 -f "$f"
 done

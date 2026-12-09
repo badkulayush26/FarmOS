@@ -9,7 +9,7 @@ import { createSupabaseActionClient } from '@/lib/supabase-server';
   throws — mixing it into the ActionResult helpers there would swallow it.
 */
 export async function signOutAction() {
-  const supabase = createSupabaseActionClient();
+  const supabase = await createSupabaseActionClient();
   await supabase.auth.signOut();
   revalidatePath('/', 'layout');
   redirect('/auth');

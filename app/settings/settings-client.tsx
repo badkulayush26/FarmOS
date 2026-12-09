@@ -32,7 +32,8 @@ type MemberRow = {
 const permissionMatrix: { label: string; roles: MemberRole[] }[] = [
   { label: 'See the farm, fields and work', roles: ['owner', 'manager', 'supervisor', 'worker', 'viewer'] },
   { label: 'Add and update work', roles: ['owner', 'manager', 'supervisor'] },
-  { label: 'Mark attendance and pay', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Mark attendance', roles: ['owner', 'manager', 'supervisor'] },
+  { label: 'Record wage payments and advances', roles: ['owner', 'manager'] },
   { label: 'Add stock and record what was used', roles: ['owner', 'manager', 'supervisor'] },
   { label: 'Update bin readings', roles: ['owner', 'manager', 'supervisor'] },
   { label: 'Add and edit fields', roles: ['owner', 'manager', 'supervisor'] },

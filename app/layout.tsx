@@ -1,15 +1,12 @@
 import './globals.css';
-import type { Metadata } from 'next';
-import { Inter } from 'next/font/google';
-
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+import type { Metadata, Viewport } from 'next';
 
 export const metadata: Metadata = {
   title: 'FarmOS',
   description: 'Farm operations and record keeping for Indian farms',
-  // Next 13.5 still takes viewport through metadata, not a separate export.
-  viewport: { width: 'device-width', initialScale: 1 },
 };
+
+export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
 export default function RootLayout({
   children,
@@ -17,7 +14,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en">
       <head>
         <link
           rel="stylesheet"

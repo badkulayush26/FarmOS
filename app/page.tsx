@@ -3,9 +3,11 @@ import { redirect } from 'next/navigation';
 import { AppShell } from '@/components/layout/app-shell';
 import {
   getActivities, getFields, getInventory, getMembership, getResources,
-  getTodayAttendance, getTransactions, getWorkers,
+  getTodayAttendance, getWorkers,
 } from '@/lib/queries';
 import { createSupabaseServerClient } from '@/lib/supabase-server';
+import { farmDate } from '@/lib/farm-date';
+import { getFinanceSummary } from '@/lib/finance-queries';
 import {
   activityStatusLabels, activityTypeLabels, formatDate, formatINR, formatNumber,
 } from '@/lib/constants';
@@ -26,28 +28,35 @@ const typeIcon: Record<string, string> = {
   transport: 'local_shipping', other: 'task',
 };
 
+const dailyLinks = [
+  { href: '/team', title: 'हाज़िरी', subtitle: 'Attendance', icon: 'groups' },
+  { href: '/finance', title: 'खर्च और आमदनी', subtitle: 'Money', icon: 'account_balance_wallet' },
+  { href: '/planner', title: 'खेत का काम', subtitle: 'Field work', icon: 'assignment' },
+  { href: '/harvest', title: 'फसल की एंट्री', subtitle: 'Harvest', icon: 'agriculture' },
+];
+
 export default async function DashboardPage() {
   const membership = await getMembership();
 
   if (!membership) {
-    const supabase = createSupabaseServerClient();
+    const supabase = await createSupabaseServerClient();
     const { data: { user } } = await supabase.auth.getUser();
     redirect(user ? '/onboarding' : '/auth');
   }
 
   const orgId = membership.organization.id;
-  const [activities, fields, workers, attendance, items, transactions, resources] =
+  const [activities, fields, workers, attendance, items, finance, resources] =
     await Promise.all([
       getActivities(orgId, 50),
       getFields(orgId, membership.activeSeason?.id),
       getWorkers(orgId),
       getTodayAttendance(orgId),
       getInventory(orgId),
-      getTransactions(orgId, membership.activeSeason?.id),
+      getFinanceSummary(orgId, membership.activeSeason),
       getResources(orgId),
     ]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = farmDate();
 
   const openWork = activities.filter(
     (a) => a.status === 'planned' || a.status === 'in_progress'
@@ -73,12 +82,8 @@ export default async function DashboardPage() {
     (a) => a.status === 'present' || a.status === 'half_day'
   ).length;
 
-  const spent = transactions
-    .filter((t) => t.kind === 'expense')
-    .reduce((s, t) => s + Number(t.amount), 0);
-  const earned = transactions
-    .filter((t) => t.kind === 'revenue')
-    .reduce((s, t) => s + Number(t.amount), 0);
+  const spent = finance.expense;
+  const earned = finance.revenue;
 
   // Diesel is tracked as a normal stock item; surface it on its own because
   // it is the line farmers watch most closely.
@@ -135,7 +140,7 @@ export default async function DashboardPage() {
   if (isEmpty) {
     return (
       <AppShell membership={membership}>
-        <main className="p-gutter max-w-[1600px] mx-auto w-full">
+        <div className="p-gutter max-w-[1600px] mx-auto w-full">
           <div className="bg-white rounded-2xl border border-farm-outline-variant/30 p-8 mt-8">
             <h3 className="text-xl font-bold mb-2">Let&apos;s get your farm set up</h3>
             <p className="text-sm text-farm-outline mb-6">
@@ -159,14 +164,14 @@ export default async function DashboardPage() {
               ))}
             </div>
           </div>
-        </main>
+        </div>
       </AppShell>
     );
   }
 
   return (
     <AppShell membership={membership}>
-      <main className="p-gutter max-w-[1600px] mx-auto min-h-screen w-full">
+      <div className="p-gutter max-w-[1600px] mx-auto min-h-screen w-full">
         {/* Header */}
         <div className="flex flex-col md:flex-row justify-between items-end mb-xl animate-slide-up">
           <div>
@@ -197,6 +202,22 @@ export default async function DashboardPage() {
             </Link>
           </div>
         </div>
+
+        <nav aria-label="Daily farm records" className="mb-xl grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {dailyLinks.map(({ href, title, subtitle, icon }) => (
+            <Link
+              key={href}
+              href={href}
+              className="flex min-w-0 items-center gap-3 rounded-xl border border-farm-outline-variant/30 bg-white p-3 hover:border-farm-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-farm-primary sm:p-4"
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-farm-primary">{icon}</span>
+              <span className="min-w-0">
+                <span lang="hi" className="block text-sm font-bold text-farm-on-surface">{title}</span>
+                <span className="block text-xs text-farm-on-surface-variant">{subtitle}</span>
+              </span>
+            </Link>
+          ))}
+        </nav>
 
         {/* KPIs */}
         <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-md mb-xl">
@@ -361,13 +382,10 @@ export default async function DashboardPage() {
                 <span className="material-symbols-outlined text-white">payments</span>
                 <div>
                   <p className="text-xs font-bold">
-                    {formatINR(spent, true)} spent
-                    {earned > 0 && ` • ${formatINR(earned, true)} earned`}
+                    {formatINR(spent, true)} paid · {formatINR(earned, true)} received
                   </p>
                   <p className="text-[12px] opacity-80">
-                    {earned > 0
-                      ? `Net ${formatINR(earned - spent, true)} this season`
-                      : 'No income recorded yet this season'}
+                    Recorded cash balance {formatINR(earned - spent, true)}
                   </p>
                 </div>
               </div>
@@ -561,7 +579,7 @@ export default async function DashboardPage() {
             </div>
           </div>
         </div>
-      </main>
+      </div>
     </AppShell>
   );
 }
